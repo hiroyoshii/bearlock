@@ -15,7 +15,7 @@
 ## 比較の条件と限界
 
 - 主比較は [既存ギャラリー](../ANDROID_SCREENSHOTS.md) の日本語5画面と英語ホーム。左iOS・右Android、原寸1284×2778。Androidは428×926dp、文字100%。
-- ギャラリーのiOS画像は固定された過去のCI画像。現在の [iOSホーム](../ci-screenshots/app-store-ja/home.png) と [繰り返し](../ci-screenshots/app-store-ja/composeRepeat.png) も目視確認し、主要構成が同じであることを確認した。日付や時刻の違いは不具合に数えない。
+- ギャラリーのiOS画像は固定された過去のCI画像。現在の [iOSホーム](../ci-screenshots/app-store-ja/02-home.png) と [繰り返し](../ci-screenshots/app-store-ja/composeRepeat.png) も目視確認し、主要構成が同じであることを確認した。日付や時刻の違いは不具合に数えない。
 - Androidは2026-09-06保存のDebug比較画像と通常操作のスクショを使用。今回の実機・Play配布版を新しく撮影したレビューではない。
 - iOSのホームは「保存済みの選択」というプレビュー表示、Androidはアプリ・カテゴリ・Web件数を表示。カードの高さの差すべてをAndroidの余白バグと断定しない。
 - 繰り返し・ロック中の比較画像は専用プレビュー。画面上端の位置をそのまま実際のホーム画面の不具合とは扱わない。

@@ -8,21 +8,25 @@ This checklist prepares the timed paid unlock for App Store Connect and TestFlig
 | --- | --- |
 | App | Bear Lock (`com.hiyozoo.bearlock`, App Store ID `6806725013`) |
 | Product type | Consumable |
-| Product ID | `com.hiyozoo.bearlock.daily.unlock.timed` |
-| Reference name | Timed Unlock |
-| Japanese display name | 時間指定解除 |
-| Japanese description | 選択した時間だけ対象を一時解除します |
-| English display name | Timed Unlock |
-| English description | Unlock selected targets for a chosen duration |
+| Product ID | `com.hiyozoo.bearlock.honey` |
+| Reference name | Honey Time |
+| Japanese display name | はちみつタイム |
+| Japanese description | クマのおやつ姿と、指定時間の一時解除を楽しめます |
+| English display name | Honey time |
+| English description | Enjoy a honey-eating bear and a timed unlock |
 | Japan price | ¥500 |
 
 The ¥500 price is the product decision for this release. `BearLockPurchaseTests/SupportProducts.storekit` is only the local StoreKit test configuration; it does not create or configure the App Store Connect product.
 
-The app loads this exact product ID through StoreKit. If StoreKit cannot return it, the “Choose unlock time” button stays disabled. A TestFlight build uses App Store Connect product data through the Sandbox, not the local `.storekit` file.
+The app loads this exact product ID through StoreKit. If StoreKit cannot return it, the “Honey time” button stays disabled. A TestFlight build uses App Store Connect product data through the Sandbox, not the local `.storekit` file.
 
 ## App Store Connect setup
 
-- [ ] In **Apps → Bear Lock → In-App Purchases**, confirm whether `com.hiyozoo.bearlock.daily.unlock.timed` already exists. Do not create a duplicate product ID.
+- [ ] Create Honey as a new consumable with product ID `com.hiyozoo.bearlock.honey`; registered product IDs cannot be renamed.
+
+- [ ] Remove both retired lock products (`com.hiyozoo.bearlock.wake.now` and `com.hiyozoo.bearlock.daily.unlock.timed`) from this submission and stop offering them in App Store Connect, if available. Offer only Honey and the existing Coffee/Lunch/Dinner support products. No App Store Connect changes have been made from this workspace.
+
+- [ ] In **Apps → Bear Lock → In-App Purchases**, confirm whether `com.hiyozoo.bearlock.honey` already exists. Do not create a duplicate product ID.
 - [ ] If it does not exist, create a **Consumable** product with the values above.
 - [ ] Add the Japanese and English localizations above.
 - [ ] Set the Japan storefront price to **¥500** and make the product available in the storefronts where Bear Lock is distributed.
@@ -56,14 +60,15 @@ Record each result separately as **Pass**, **Fail**, or **Not run**.
 | Paid unlock expiry | If the Always Lock remains enabled, the daily Shield is restored at the selected expiry time. | Not run |
 | Paid unlock crosses midnight | If the Always Lock remains enabled, the paid grant remains active until its selected expiry; the free daily balance resets independently at local midnight. | Not run |
 | Purchase cancelled or fails | No paid grant is delivered and the target remains locked. | Not run |
+| Approved timed purchase cannot be delivered yet | No wake ticket is created. The purchase remains unfinished and is retried when Bear Lock is reopened after the obstruction ends. | Not run |
 | Normal lock overlaps | A normal lock that blocks the selected target remains effective; unrelated normal locks do not disable the daily allowance. | Not run |
 
 Use short durations for expiry checks where practical, then test one duration over 60 minutes to confirm that the paid path has no 60-minute daily allowance cap. Do not infer the paid-flow result from the local StoreKit test host alone.
 
 ## App Store listing materials
 
-- [x] Re-capture all 25 tracked screenshot states in Japanese and English from the current 1.4 screenshot app. This replaces the old gallery images in [Japanese](../../ci-screenshots/app-store-ja/) and [English](../../ci-screenshots/app-store-en/) so old UI captures are not mixed in.
-- [x] Package the 10 screenshots for the **app version** review in [ios-1.4-app-version](app-review/ios-1.4-app-version/). This folder contains five ordered images per language, ready for the App Store version's screenshot slots; it is separate from the IAP review attachment.
+- [x] Re-capture all 26 tracked screenshot states in Japanese and English from the current 1.4 screenshot app. This replaces the old gallery images in [Japanese](../../ci-screenshots/app-store-ja/) and [English](../../ci-screenshots/app-store-en/) so old UI captures are not mixed in.
+- [x] Identify the 10 screenshots for the **app version** review by their numbered filenames in [the CI screenshot gallery](../../ci-screenshots/README.md). The workflow is configured to use the same names in its next artifact; no duplicate upload copies are kept. The IAP review attachment remains separate.
 - [ ] Compare these candidates with the final TestFlight build and existing App Store Connect gallery, then replace the corresponding image slots. Do not append a duplicate gallery; the current Connect gallery has not been verified from this workspace.
 - [x] Prepare Japanese release notes: [ios-1.4-whats-new-ja.txt](ios-1.4-whats-new-ja.txt).
 - [ ] Confirm the listing's Japanese localization and upload the finalized release notes with the 1.4 version.
@@ -71,8 +76,8 @@ Use short durations for expiry checks where practical, then test one duration ov
 ## App Review preparation
 
 - [ ] Verify the App Store Connect product's display name and price match the purchase sheet on a TestFlight device.
-- [x] Keep the Japanese timed-unlock sheet for the IAP App Review attachment in Git: [ios-1.4-timed-unlock-iap-ja.png](app-review/ios-1.4-timed-unlock-iap-ja.png). Attach this file to the timed-unlock IAP's review information. It uses one slider, with 15-minute steps from 15 to 1,440 minutes and a 30-minute default; it has no preset buttons. This is separate from the 10 app version screenshots and is not proof of a completed purchase. It shows the screenshot fixture price ¥500; set the App Store Connect price to ¥500 before submitting.
-- [ ] Add review notes explaining how to configure an Always Lock, open **Choose unlock time**, enter a duration, and complete the Sandbox purchase.
+- [x] Re-capture the Japanese Honey purchase sheet with its new name and bear description: [Honey IAP review screenshot](../../ci-screenshots/app-store-ja/paidUnlockReview.png). Use this file for the Honey IAP review attachment; the old attachment is removed. It uses one slider, with 15-minute steps from 15 to 1,440 minutes and a 30-minute default; it has no preset buttons. This is separate from the 10 app version screenshots and is not proof of a completed purchase. It shows the screenshot fixture price ¥500; set the App Store Connect price to ¥500 before submitting.
+- [ ] Add review notes explaining how to configure an Always Lock, open **Honey time / はちみつタイム**, enter a duration, and complete the Sandbox purchase.
 - [ ] Attach the current app version/build and the new consumable product to the intended review submission when ready to release.
 - [ ] Keep submission for review separate from TestFlight testing; App Store Connect Sandbox testing does not require prior IAP approval.
 
