@@ -122,25 +122,11 @@
 "This saved target is no longer available." = "This saved target is no longer available.";
 "Unavailable" = "Unavailable";
 "Cancel wake-up" = "Cancel wake-up";
-"Use wake-up ticket" = "Use wake-up ticket";
-"Purchase approval is pending" = "Purchase approval is pending";
-"Wake now" = "Wake now";
-"Wake now for %@" = "Wake now for %@";
 "Wake in 30 minutes for free" = "Wake in 30 minutes for free";
-"Woken up with honey…" = "Woken up with honey…";
-"The current lock has ended." = "The current lock has ended.";
-"Get up" = "Get up";
-"Immediate wake-up is not available yet." = "Immediate wake-up is not available yet.";
-"Immediate wake-up could not be loaded." = "Immediate wake-up could not be loaded.";
-"The purchase is pending. If this lock ends first, the purchase becomes a wake-up ticket." = "The purchase is pending. If this lock ends first, the purchase becomes a wake-up ticket.";
-"This lock already ended. Your wake-up ticket is saved for next time." = "This lock already ended. Your wake-up ticket is saved for next time.";
-"Locks end automatically at the chosen time. If needed, you can request a free wake-up in 30 minutes or purchase an immediate wake-up." = "Locks end automatically at the chosen time. If needed, you can request a free wake-up in 30 minutes or purchase an immediate wake-up.";
 "A wake-up ends only the current lock. Future repeating locks stay scheduled." = "A wake-up ends only the current lock. Future repeating locks stay scheduled.";
-"After this starts, the schedule cannot be changed. Waking early takes 30 minutes unless you purchase an immediate wake-up." = "After this starts, the schedule cannot be changed. Waking early takes 30 minutes unless you purchase an immediate wake-up.";
 "This lock has already ended." = "This lock has already ended.";
 "30 minutes or less remain. Wait for the scheduled wake time." = "30 minutes or less remain. Wait for the scheduled wake time.";
 "The wake-up request is no longer active." = "The wake-up request is no longer active.";
-"No wake-up ticket is available." = "No wake-up ticket is available.";
 "The selected apps are available again." = "The selected apps are available again.";
 "Wake the bear" = "Wake the bear";
 "You can pin up to three targets." = "You can pin up to three targets.";
@@ -238,7 +224,6 @@
 
 "Screen Time access" = "Screen Time access";
 
-"Not now" = "Not now";
 
 "Your schedules are saved, but monitoring could not be updated. Reopen Bear Lock to retry." = "Your schedules are saved, but monitoring could not be updated. Reopen Bear Lock to retry.";
 "This schedule is no longer available." = "This schedule is no longer available.";
@@ -272,22 +257,16 @@
 "Could not save settings." = "Could not save settings.";
 "%d min left" = "%d min left";
 "End temporary unlock" = "End temporary unlock";
-"Choose unlock time" = "Choose unlock time";
-"Purchased temporary unlock" = "Purchased temporary unlock";
 "Unlock duration" = "Unlock duration";
 "End early to return each full unused minute." = "End early to return each full unused minute.";
 "Changes take effect %@. Today's lock remains active." = "Changes take effect %@. Today's lock remains active.";
 "This purchase does not use today's allowance. Bear Lock returns when the selected time ends." = "This purchase does not use today's allowance. Bear Lock returns when the selected time ends.";
-"Purchase timed unlock (%@)" = "Purchase timed unlock (%@)";
-"Purchase timed unlock" = "Purchase timed unlock";
-"Time-limited unlock" = "Time-limited unlock";
 "Always" = "Usage Limits";
 "Always Lock" = "Usage Limits";
 "Configured Locks" = "Configured Locks";
 "Configured" = "Configured";
 "Edit Always Lock" = "Edit Usage Limits";
 "Start Always Lock" = "Start Usage Limits";
-"Unlock price" = "Price per unlock";
 "Daily limit: %d min" = "Daily limit: %d min";
 "Target" = "Target";
 "Target: %@" = "Target: %@";
@@ -317,3 +296,14 @@
 "Could not start the allowance. Try again." = "Could not start the allowance. Try again.";
 "Date mode" = "Date";
 "Repeat weekdays" = "Weekdays";
+"Locks end automatically at the chosen time. If needed, you can request a free wake-up in 30 minutes." = "Locks end automatically at the chosen time. If needed, you can request a free wake-up in 30 minutes.";
+"Honey time could not be loaded." = "Honey time could not be loaded.";
+"This purchase is waiting for delivery. Reopen Bear Lock when a temporary unlock is available." = "This purchase is waiting for delivery. Reopen Bear Lock when a temporary unlock is available.";
+"After this starts, the schedule cannot be changed. Waking early takes 30 minutes." = "After this starts, the schedule cannot be changed. Waking early takes 30 minutes.";
+"Honey time" = "Honey time";
+"Honey time price" = "Honey time price";
+"Start honey time (%@)" = "Start honey time (%@)";
+"Start honey time" = "Start honey time";
+"Bear eating honey" = "Bear eating honey";
+"Enjoy a honey-eating bear during your timed unlock." = "Enjoy a honey-eating bear during your timed unlock.";
+"The honey time purchase is pending approval." = "The honey time purchase is pending approval.";

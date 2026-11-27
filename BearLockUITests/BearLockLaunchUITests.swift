@@ -151,14 +151,12 @@ final class BearLockLaunchUITests: XCTestCase {
         app.buttons["Select targets"].tap()
         XCTAssertTrue(app.alerts["Screen Time access"].waitForExistence(timeout: 5))
         captureScreenshot(named: "onboarding-access-explanation-en")
-        app.alerts.buttons["Not now"].tap()
-        XCTAssertTrue(app.staticTexts["Start delay"].exists)
-        app.buttons["Select targets"].tap()
+        XCTAssertEqual(app.alerts["Screen Time access"].buttons.count, 1)
         app.alerts.buttons["Continue"].tap()
         XCTAssertTrue(app.buttons["ui-testing-target-app-messages"].waitForExistence(timeout: 5))
         app.buttons["ui-testing-target-app-messages"].tap()
         app.buttons["ui-testing-target-save"].tap()
-        XCTAssertTrue(app.staticTexts["Start delay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Starts in"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["lock-composer-primary-button"].isEnabled)
         captureScreenshot(named: "onboarding-home-ready-en")
         app.buttons["lock-composer-primary-button"].tap()
@@ -184,7 +182,9 @@ final class BearLockLaunchUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Settings"].exists)
         app.buttons["Select targets"].tap()
         XCTAssertTrue(app.alerts["Screen Time access"].waitForExistence(timeout: 5))
-        app.alerts.buttons["Not now"].tap()
+        XCTAssertEqual(app.alerts["Screen Time access"].buttons.count, 1)
+        app.alerts.buttons["Continue"].tap()
+        XCTAssertTrue(app.staticTexts["Screen Time access is unavailable. Blocking may not be active."].waitForExistence(timeout: 5))
         captureScreenshot(named: "onboarding-access-declined-en")
     }
 
@@ -485,6 +485,8 @@ final class BearLockLaunchUITests: XCTestCase {
         // Native dialogs expose the action as both a wrapper and a child Button.
         let schedule = app.buttons.matching(identifier: "schedule-free-wake").firstMatch
         XCTAssertTrue(schedule.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["purchase-immediate-wake"].exists)
+        XCTAssertFalse(app.buttons["use-wake-credit"].exists)
         captureScreenshot(named: "e2e-free-wake-available")
         schedule.tap()
 

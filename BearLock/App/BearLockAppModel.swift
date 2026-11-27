@@ -18,7 +18,6 @@ final class BearLockAppModel: ObservableObject {
     @Published private(set) var isCreatingLock = false
     @Published private(set) var isUpdatingLock = false
     @Published private(set) var isHandlingWake = false
-    @Published private(set) var wakeCompletionID: UUID?
     @Published var lastErrorMessage: String?
     @Published private(set) var diagnosticsSnapshot = DiagnosticsSnapshot.empty
     @Published private(set) var diagnosticsWritable = false
@@ -165,7 +164,7 @@ final class BearLockAppModel: ObservableObject {
                 state.wakeState.requests = [WakeRequest(
                     ruleID: active.id, occurrenceStartedAt: active.startedAt,
                     requestedAt: wakesAt.addingTimeInterval(-WakePolicy.freeDelay),
-                    wakesAt: wakesAt, source: .delayed)]
+                    wakesAt: wakesAt)]
             }
         } else if arguments.contains("--ui-testing-disabled-recurring") {
             let recurrence = RecurrenceRule(
@@ -461,12 +460,8 @@ final class BearLockAppModel: ObservableObject {
 
     func freeWakeRequest(for lock: ActiveLock) -> WakeRequest? {
         lockState.wakeState.request(for: lock).flatMap { request in
-            request.source == .delayed && request.wakesAt > Date() ? request : nil
+            request.wakesAt > Date() ? request : nil
         }
-    }
-
-    var hasWakeCredit: Bool {
-        !lockState.wakeState.creditTransactionIDs.isEmpty
     }
 
     func scheduleFreeWake(for lock: ActiveLock) async -> OperationOutcome {
@@ -482,21 +477,6 @@ final class BearLockAppModel: ObservableObject {
         }
     }
 
-    func beginWakePurchase(for lock: ActiveLock) async -> Bool {
-        guard !isHandlingWake, !isUpdatingLock, !isCreatingLock else { return false }
-        isHandlingWake = true
-        defer { isHandlingWake = false; refreshDiagnostics() }
-        do {
-            try await lockStore.beginWakePurchase(for: lock, at: Date())
-            lockState = try await lockStore.snapshot()
-            diagnostics.record("Wake.purchase.started", detail: lock.id.uuidString)
-            return true
-        } catch {
-            recordError("Wake.purchase.begin.failed", error)
-            return false
-        }
-    }
-
     func abandonWakePurchase() async {
         do {
             try await lockStore.abandonWakePurchase()
@@ -507,23 +487,8 @@ final class BearLockAppModel: ObservableObject {
     }
 
     func deliverWakePurchase(transactionID: UInt64, productID: String) async -> WakePurchaseDelivery? {
-        do {
-            let intent = try await lockStore.pendingWakePurchaseIntent()
-            if productID == WakeProduct.timedAllowanceUnlockID {
-                guard intent?.dailyAllowanceDurationMinutes != nil else { return nil }
-                return await deliverDailyAllowancePurchase(transactionID: transactionID)
-            }
-            guard productID == WakeProduct.immediateWakeID,
-                  intent?.dailyAllowanceDurationMinutes == nil else { return nil }
-            let delivery = try await lockStore.deliverWakePurchase(transactionID: transactionID, at: Date())
-            await synchronizeAndReconcile()
-            if delivery == .unlocked { wakeCompletionID = UUID() }
-            diagnostics.record("Wake.purchase.delivered", detail: "transaction=\(transactionID) result=\(delivery)")
-            return delivery
-        } catch {
-            recordError("Wake.purchase.delivery.failed", error)
-            return nil
-        }
+        guard productID == WakeProduct.honeyID else { return nil }
+        return await deliverDailyAllowancePurchase(transactionID: transactionID)
     }
 
     private func deliverDailyAllowancePurchase(transactionID: UInt64) async -> WakePurchaseDelivery? {
@@ -536,10 +501,8 @@ final class BearLockAppModel: ObservableObject {
             case .alreadyHandled:
                 await synchronizeAndReconcile()
                 return .alreadyHandled
-            case .credit:
-                let delivery = try await lockStore.creditDailyAllowancePurchase(transactionID: transactionID)
-                await synchronizeAndReconcile()
-                return delivery
+            case .deferred:
+                return .deferred
             case let .grant(grant):
                 let monitor = MonitoringSchedule.allowanceExpiry(for: grant)
                 guard try scheduleController.register(monitor) else {
@@ -559,22 +522,6 @@ final class BearLockAppModel: ObservableObject {
         } catch {
             recordError("DailyAllowance.purchase.delivery.failed", error)
             return nil
-        }
-    }
-
-    func useWakeCredit(for lock: ActiveLock) async -> Bool {
-        guard !isHandlingWake, !isUpdatingLock, !isCreatingLock else { return false }
-        isHandlingWake = true
-        defer { isHandlingWake = false; refreshDiagnostics() }
-        do {
-            try await lockStore.useWakeCredit(for: lock, at: Date())
-            await synchronizeAndReconcile()
-            wakeCompletionID = UUID()
-            diagnostics.record("Wake.credit.used", detail: lock.id.uuidString)
-            return true
-        } catch {
-            recordError("Wake.credit.failed", error)
-            return false
         }
     }
 
@@ -715,8 +662,6 @@ final class BearLockAppModel: ObservableObject {
                 return L10n.string("30 minutes or less remain. Wait for the scheduled wake time.")
             case .noWakeRequest:
                 return L10n.string("The wake-up request is no longer active.")
-            case .noWakeCredit:
-                return L10n.string("No wake-up ticket is available.")
             case .purchaseAlreadyPending:
                 return L10n.string("A purchase is already being processed.")
             case .invalidPurchaseIntent:

@@ -111,7 +111,7 @@ final class BearLockAppModelTests: XCTestCase {
         let purchaseStarted = await h.model.beginDailyAllowancePurchase(minutes: 35)
         XCTAssertTrue(purchaseStarted)
 
-        let delivery = await h.model.deliverWakePurchase(transactionID: 787, productID: WakeProduct.timedAllowanceUnlockID)
+        let delivery = await h.model.deliverWakePurchase(transactionID: 787, productID: WakeProduct.honeyID)
 
         XCTAssertEqual(delivery, .allowanceUnlocked)
         let grant = try XCTUnwrap(h.repository.state.dailyAllowance.grant)
@@ -123,7 +123,7 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertFalse(h.model.isHandlingWake)
     }
 
-    func testTimedUnlockIntentCannotBeDeliveredAsImmediateWakeProduct() async throws {
+    func testRetiredLockProductsCannotDeliverHoney() async throws {
         let h = try Harness()
         var target = h.target
         target.tokenData = Data([1])
@@ -137,12 +137,10 @@ final class BearLockAppModelTests: XCTestCase {
         let original = h.repository.state.dailyAllowance
         let shieldCalls = h.shield.calls
 
-        let delivery = await h.model.deliverWakePurchase(
-            transactionID: 790,
-            productID: WakeProduct.immediateWakeID
-        )
-
-        XCTAssertNil(delivery)
+        for productID in ["com.hiyozoo.bearlock.wake.now", "com.hiyozoo.bearlock.daily.unlock.timed"] {
+            let delivery = await h.model.deliverWakePurchase(transactionID: 790, productID: productID)
+            XCTAssertNil(delivery)
+        }
         XCTAssertEqual(h.repository.state.dailyAllowance, original)
         XCTAssertEqual(h.shield.calls, shieldCalls)
         XCTAssertEqual(try h.repository.load().wakeState.pendingPurchase?.dailyAllowanceDurationMinutes, 35)
@@ -163,7 +161,7 @@ final class BearLockAppModelTests: XCTestCase {
         let shieldCalls = h.shield.calls
         h.schedule.fail = true
 
-        let delivery = await h.model.deliverWakePurchase(transactionID: 788, productID: WakeProduct.timedAllowanceUnlockID)
+        let delivery = await h.model.deliverWakePurchase(transactionID: 788, productID: WakeProduct.honeyID)
 
         XCTAssertNil(delivery)
         XCTAssertEqual(h.repository.state.dailyAllowance, originalAllowance)
@@ -187,7 +185,7 @@ final class BearLockAppModelTests: XCTestCase {
         let shieldCalls = h.shield.calls
         h.repository.failWrite = true
 
-        let delivery = await h.model.deliverWakePurchase(transactionID: 789, productID: WakeProduct.timedAllowanceUnlockID)
+        let delivery = await h.model.deliverWakePurchase(transactionID: 789, productID: WakeProduct.honeyID)
 
         XCTAssertNil(delivery)
         XCTAssertEqual(h.repository.state.dailyAllowance, originalAllowance)
@@ -205,7 +203,7 @@ final class BearLockAppModelTests: XCTestCase {
         h.repository.state.recentLockTargets = [recent]
         h.repository.state.rules = [rule]
         h.repository.state.wakeState = WakeState(requests: [WakeRequest(ruleID: rule.id, occurrenceStartedAt: start,
-            requestedAt: now, wakesAt: now.addingTimeInterval(1800), source: .delayed)])
+            requestedAt: now, wakesAt: now.addingTimeInterval(1800))])
         h.schedule.fail = true
         await h.model.refresh()
         XCTAssertTrue(h.model.monitoringUpdateFailed)
@@ -532,7 +530,7 @@ final class BearLockAppModelTests: XCTestCase {
         let first = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60),
             duration: 7200, targetSelectionID: h.target.id)
         let wake = WakeRequest(ruleID: first.id, occurrenceStartedAt: first.single!.startsAt,
-            requestedAt: now, wakesAt: now.addingTimeInterval(1800), source: .delayed)
+            requestedAt: now, wakesAt: now.addingTimeInterval(1800))
         let next = LockRule(kind: .fixedDateTime, startsAt: wake.wakesAt, duration: 900,
             targetSelectionID: h.target.id)
         h.repository.state.rules = [first, next]

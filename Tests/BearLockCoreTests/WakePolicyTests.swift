@@ -14,7 +14,7 @@ final class WakePolicyTests: XCTestCase {
                 let boundary = Date().addingTimeInterval(0.05)
                 if cancel {
                     repository.state.wakeState.requests = [WakeRequest(ruleID: rule.id,
-                        occurrenceStartedAt: start, requestedAt: start, wakesAt: boundary, source: .delayed)]
+                        occurrenceStartedAt: start, requestedAt: start, wakesAt: boundary)]
                 } else {
                     repository.state.rules[0].schedule = .single(SingleLockSchedule(kind: .immediate,
                         startsAt: start, duration: boundary.addingTimeInterval(WakePolicy.freeDelay).timeIntervalSince(start)))
@@ -43,7 +43,7 @@ final class WakePolicyTests: XCTestCase {
             var changed = rule
             if deletion { changed.scheduledDeletionAt = now } else { changed.status = .disabled }
             let request = WakeRequest(ruleID: rule.id, occurrenceStartedAt: now, requestedAt: now,
-                                      wakesAt: now.addingTimeInterval(1800), source: .delayed)
+                                      wakesAt: now.addingTimeInterval(1800))
             let original = LockState(rules: [changed], wakeState: WakeState(requests: [request]))
             let repository = WakeMemoryRepository(state: original)
             let store = LockStore(repository: repository)
@@ -107,7 +107,7 @@ final class WakePolicyTests: XCTestCase {
         let longer = LockRule(kind: .delayed, startsAt: now, duration: 7200, targetSelectionID: target)
         let shorter = LockRule(kind: .delayed, startsAt: now, duration: 3600, targetSelectionID: target)
         let request = WakeRequest(ruleID: longer.id, occurrenceStartedAt: now, requestedAt: now,
-                                  wakesAt: now.addingTimeInterval(1800), source: .delayed)
+                                  wakesAt: now.addingTimeInterval(1800))
         let state = LockState(rules: [longer, shorter], wakeState: WakeState(requests: [request]))
         // Legacy overlapping rules are still evaluated; a display must use the latest actual deadline.
         XCTAssertEqual(state.activeLockForDisplay(at: now)?.id, shorter.id)
@@ -198,63 +198,6 @@ final class WakePolicyTests: XCTestCase {
         XCTAssertEqual(repository.state.rules.first?.scheduledDeletionAt, active.endsAt)
         XCTAssertNil(repository.state.activeLockForDisplay(at: wake.wakesAt))
         XCTAssertNil(repository.state.activeLockForDisplay(at: now.addingTimeInterval(24 * 60 * 60)))
-    }
-
-    func testVerifiedPurchaseUnlocksOnceAndDuplicateDeliveryIsIdempotent() async throws {
-        let now = date("2026-09-20T01:00:00Z")
-        let rule = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 7200,
-            targetSelectionID: UUID())
-        let repository = WakeMemoryRepository(state: LockState(rules: [rule]))
-        let store = LockStore(repository: repository)
-        let active = try XCTUnwrap(repository.state.activeLockForDisplay(at: now))
-        try await store.beginWakePurchase(for: active, at: now)
-
-        let firstDelivery = try await store.deliverWakePurchase(transactionID: 42, at: now)
-        XCTAssertEqual(firstDelivery, .unlocked)
-        XCTAssertNil(repository.state.activeLockForDisplay(at: now))
-        let duplicateDelivery = try await store.deliverWakePurchase(transactionID: 42, at: now)
-        XCTAssertEqual(duplicateDelivery, .alreadyHandled)
-        XCTAssertEqual(repository.state.wakeState.requests.count, 1)
-    }
-
-    func testPurchasedWakeAllowsImmediateRelocking() async throws {
-        let now = date("2026-09-20T01:00:00Z")
-        let original = LockRule(
-            kind: .immediate,
-            startsAt: now.addingTimeInterval(-60),
-            duration: 7200,
-            targetSelectionID: UUID()
-        )
-        let repository = WakeMemoryRepository(state: LockState(rules: [original]))
-        let store = LockStore(repository: repository)
-        let active = try XCTUnwrap(repository.state.activeLockForDisplay(at: now))
-        try await store.beginWakePurchase(for: active, at: now)
-        _ = try await store.deliverWakePurchase(transactionID: 42, at: now)
-
-        let relock = try await store.createRule(.now(duration: 10 * 60, targetSelectionID: UUID()), now: now)
-
-        XCTAssertEqual(repository.state.activeLockForDisplay(at: now)?.id, relock.id)
-    }
-
-    func testLateApprovalBecomesCreditForNextActiveLock() async throws {
-        let now = date("2026-09-20T01:00:00Z")
-        let first = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 120,
-            targetSelectionID: UUID())
-        let secondStart = now.addingTimeInterval(600)
-        let second = LockRule(kind: .fixedDateTime, startsAt: secondStart, duration: 3600,
-            targetSelectionID: UUID())
-        let repository = WakeMemoryRepository(state: LockState(rules: [first, second]))
-        let store = LockStore(repository: repository)
-        let firstActive = try XCTUnwrap(repository.state.activeLockForDisplay(at: now))
-        try await store.beginWakePurchase(for: firstActive, at: now)
-
-        let delivery = try await store.deliverWakePurchase(transactionID: 77, at: secondStart)
-        XCTAssertEqual(delivery, .credited)
-        XCTAssertEqual(repository.state.wakeState.creditTransactionIDs, [77])
-        let secondActive = try XCTUnwrap(repository.state.activeLockForDisplay(at: secondStart))
-        try await store.useWakeCredit(for: secondActive, at: secondStart)
-        XCTAssertNil(repository.state.activeLockForDisplay(at: secondStart))
-        XCTAssertTrue(repository.state.wakeState.creditTransactionIDs.isEmpty)
     }
 
     private func date(_ string: String) -> Date {

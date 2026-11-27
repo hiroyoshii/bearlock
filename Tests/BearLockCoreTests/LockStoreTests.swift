@@ -70,6 +70,56 @@ final class LockStoreTests: XCTestCase {
         XCTAssertEqual(state.dailyAllowance, allowance)
     }
 
+    func testTimedPurchaseWaitsForNormalLockWithoutCreatingWakeCredit() async throws {
+        let now = date("2026-08-27T12:00:00Z")
+        let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
+        let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
+            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60))
+        let repository = InMemoryLockRepository(state: LockState(targetSelections: [target], dailyAllowance: allowance))
+        let store = LockStore(repository: repository)
+        try await store.beginDailyAllowancePurchase(minutes: 45, at: now)
+        var blocked = try repository.load()
+        blocked.rules = [LockRule(kind: .immediate, startsAt: now, duration: 3600, targetSelectionID: target.id)]
+        try repository.save(blocked)
+
+        let deferred = try await store.prepareDailyAllowancePurchaseDelivery(transactionID: 88, at: now)
+        XCTAssertEqual(deferred, .deferred)
+        XCTAssertEqual(try repository.load(), blocked)
+
+        let later = now.addingTimeInterval(3600)
+        let preparation = try await store.prepareDailyAllowancePurchaseDelivery(transactionID: 88, at: later)
+        guard case let .grant(grant) = preparation else { return XCTFail("Expected the original purchase to remain deliverable") }
+        _ = try await store.commitDailyAllowancePurchase(grant, transactionID: 88, at: later)
+        XCTAssertEqual(try repository.load().dailyAllowance.grant?.durationMinutes, 45)
+        XCTAssertNil(try repository.load().wakeState.pendingPurchase)
+    }
+
+    func testLegacyImmediateWakeDataPreservesEndTimeAndDoesNotBlockTimedPurchase() async throws {
+        let now = date("2026-08-27T12:00:00Z")
+        let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
+        let rule = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 3600, targetSelectionID: target.id)
+        let original = LockState(targetSelections: [target], rules: [rule], dailyAllowance: DailyAllowanceState(
+            currentPolicy: DailyAllowancePolicy(isEnabled: true, targetSelection: target, dailyLimitMinutes: 60)))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        json["wakeState"] = [
+            "requests": [["id": UUID().uuidString, "ruleID": rule.id.uuidString,
+                          "occurrenceStartedAt": now.addingTimeInterval(-60).timeIntervalSinceReferenceDate,
+                          "requestedAt": now.addingTimeInterval(-30).timeIntervalSinceReferenceDate,
+                          "wakesAt": now.addingTimeInterval(-30).timeIntervalSinceReferenceDate,
+                          "source": "purchase", "transactionID": 9]],
+            "pendingPurchase": ["ruleID": rule.id.uuidString,
+                                "occurrenceStartedAt": now.timeIntervalSinceReferenceDate,
+                                "requestedAt": now.timeIntervalSinceReferenceDate],
+            "creditTransactionIDs": [10]
+        ]
+        let decoded = try JSONDecoder().decode(LockState.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(decoded.activeLocks(at: now).isEmpty)
+        let repository = InMemoryLockRepository(state: decoded)
+        let store = LockStore(repository: repository)
+        try await store.beginDailyAllowancePurchase(minutes: 45, at: now)
+        XCTAssertEqual(try repository.load().wakeState.pendingPurchase?.dailyAllowanceDurationMinutes, 45)
+    }
+
     func testPrepareGrantRejectsFullNormalLockOverlapWithoutConsumingBudget() async throws {
         let now = date("2026-08-27T12:00:00Z")
         let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))

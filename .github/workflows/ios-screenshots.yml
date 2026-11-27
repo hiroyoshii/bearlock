@@ -84,8 +84,16 @@ jobs:
             xcrun simctl bootstatus "$udid" -b
             xcrun simctl install "$udid" "$APP_PATH"
 
-            for screen in setup home composeNow composeDelayed composeDate composeRepeat composeAlways confirmation scheduledList activeLock allowanceTargetSelection allowanceLocked paidUnlockReview allowanceTemporary allowanceReturned allowanceExhausted allowanceNextDay allowancePending allowanceStopped wakeOptions wakeResult scheduledEditor recurringEditor settings support diagnostics; do
-              local screenshot_path="$SCREENSHOT_DIR/$label/$screen.png"
+            for screen in setup home composeNow composeDelayed composeDate composeRepeat composeAlways confirmation scheduledList activeLock allowanceTargetSelection allowanceLocked paidUnlockReview allowanceTemporary allowancePaidTemporary allowanceReturned allowanceExhausted allowanceNextDay allowancePending allowanceStopped wakeOptions scheduledEditor recurringEditor settings support diagnostics; do
+              local filename="$screen"
+              case "$screen" in
+                setup) filename="01-setup" ;;
+                home) filename="02-home" ;;
+                composeAlways) filename="03-always-lock-setup" ;;
+                confirmation) filename="04-confirmation" ;;
+                activeLock) filename="05-active-lock" ;;
+              esac
+              local screenshot_path="$SCREENSHOT_DIR/$label/$filename.png"
               local screenshot_size=0
               local launch_output
               local launched_app_pid
@@ -144,7 +152,7 @@ jobs:
           capture_device "$APP_STORE_DEVICE_NAME" "iphone-app-store"
           validate_app_store_screenshot_sizes
 
-          test -s "$SCREENSHOT_DIR/iphone-app-store-en/setup.png"
+          test -s "$SCREENSHOT_DIR/iphone-app-store-en/01-setup.png"
 
       - name: Upload screenshots
         if: always()

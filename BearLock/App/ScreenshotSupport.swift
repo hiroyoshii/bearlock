@@ -15,6 +15,7 @@ enum ScreenshotScreen: String, CaseIterable {
     case allowanceLocked
     case paidUnlockReview
     case allowanceTemporary
+    case allowancePaidTemporary
     case allowanceReturned
     case allowanceExhausted
     case allowanceNextDay
@@ -24,7 +25,6 @@ enum ScreenshotScreen: String, CaseIterable {
     case scheduledList
     case activeLock
     case wakeOptions
-    case wakeResult
     case scheduledEditor
     case recurringEditor
     case settings
@@ -107,7 +107,7 @@ struct ScreenshotHostView: View {
             HomeView(initialComposerMode: .always, onWake: { _ in })
         case .allowanceTargetSelection:
             HomeView(initialComposerMode: .always, onWake: { _ in })
-        case .allowanceLocked, .paidUnlockReview, .allowanceTemporary, .allowanceReturned, .allowanceExhausted, .allowanceNextDay, .allowancePending, .allowanceStopped:
+        case .allowanceLocked, .paidUnlockReview, .allowanceTemporary, .allowancePaidTemporary, .allowanceReturned, .allowanceExhausted, .allowanceNextDay, .allowancePending, .allowanceStopped:
             ScrollView {
                 Group {
                     if screen == .paidUnlockReview {
@@ -140,8 +140,6 @@ struct ScreenshotHostView: View {
         case .wakeOptions:
             Color.clear
                 .wakeOptionsDialog(target: $wakeTarget)
-        case .wakeResult:
-            WakeResultView()
         case .scheduledEditor:
             ScheduledLockEditorView(
                 rule: ScreenshotFixtures.delayedRule,
@@ -356,9 +354,9 @@ private extension BearLockAppModel {
             let now = Date()
             state = ScreenshotFixtures.allowanceState(consumedMinutes: 20, usageDayStart: Calendar.current.startOfDay(for: now))
             status = .approved
-        case .allowanceTemporary:
+        case .allowanceTemporary, .allowancePaidTemporary:
             let now = Date()
-            let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 5, expiresAt: now.addingTimeInterval(4 * 60))
+            let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 5, expiresAt: now.addingTimeInterval(4 * 60), purchaseTransactionID: screen == .allowancePaidTemporary ? 1 : nil)
             state = ScreenshotFixtures.allowanceState(consumedMinutes: 5, usageDayStart: Calendar.current.startOfDay(for: now), grant: grant)
             status = .approved
         case .allowanceReturned:

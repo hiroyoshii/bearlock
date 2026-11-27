@@ -33,7 +33,7 @@ final class LockContractTests: XCTestCase {
             let wakes = scenario.existing.compactMap { value -> WakeRequest? in
                 guard let wakeAt = value.wakeAt, let wakeStart = value.wakeStart else { return nil }
                 return WakeRequest(ruleID: ids[value.key]!, occurrenceStartedAt: time(wakeStart),
-                    requestedAt: time(wakeAt).addingTimeInterval(-1800), wakesAt: time(wakeAt), source: .delayed)
+                    requestedAt: time(wakeAt).addingTimeInterval(-1800), wakesAt: time(wakeAt))
             }
             let initial = LockState(rules: scenario.existing.map(rule), wakeState: WakeState(requests: wakes))
             let repository = ContractRepository(state: initial)
@@ -86,7 +86,7 @@ final class LockContractTests: XCTestCase {
             let rule = LockRule(kind: .fixedDateTime, startsAt: epoch, duration: 7200, targetSelectionID: targets["A"]!.id)
             let initial = LockState(targetSelections: Array(targets.values), recentLockTargets: recent, rules: [rule],
                 selectedTargetID: targets["A"]!.id, wakeState: WakeState(requests: [WakeRequest(ruleID: rule.id,
-                    occurrenceStartedAt: epoch, requestedAt: epoch, wakesAt: time(1800), source: .delayed)]))
+                    occurrenceStartedAt: epoch, requestedAt: epoch, wakesAt: time(1800))]))
             let repository = ContractRepository(state: initial)
             let store = LockStore(repository: repository)
             func label(_ item: RecentLockTarget) -> String { targets.first { $0.value.id == item.targetSelectionID }!.key }
@@ -224,7 +224,7 @@ final class LockContractTests: XCTestCase {
                                   targetSelectionID: rule.targetSelectionID)
             let requests: [WakeRequest] = c[2] == "-" ? [] : [WakeRequest(
                 ruleID: c[2] == "current" ? rule.id : UUID(), occurrenceStartedAt: time(c[3]),
-                requestedAt: start, wakesAt: time(c[4]), source: .delayed)]
+                requestedAt: start, wakesAt: time(c[4]))]
             let state = LockState(rules: [rule], wakeState: WakeState(requests: requests))
             XCTAssertEqual(state.wakeState.effectiveEnd(of: lock), time(c[5]), c[0])
             XCTAssertEqual(state.activeLocks(at: time(c[1])).contains { $0.id == rule.id },

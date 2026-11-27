@@ -26,7 +26,6 @@ struct TargetSelectionButton: View {
             }
         }
             .alert("Screen Time access", isPresented: $showsAccessExplanation) {
-                Button("Not now", role: .cancel) {}
                 Button("Continue") {
                     isRequestingAccess = true
                     Task {

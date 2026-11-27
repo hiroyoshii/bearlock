@@ -137,21 +137,16 @@ public actor LockStore {
 
     public func beginDailyAllowancePurchase(minutes: Int, at now: Date = Date(), calendar: Calendar = .current) throws {
         try update { state in
-            guard state.wakeState.pendingPurchase == nil else { throw WakeError.purchaseAlreadyPending }
+            guard state.wakeState.pendingPurchase?.dailyAllowanceDurationMinutes == nil else { throw WakeError.purchaseAlreadyPending }
             guard state.activeNormalLockBlockingDailyAllowance(at: now) == nil else {
                 throw DailyAllowanceError.blockedByNormalLock
             }
             var candidateAllowance = state.dailyAllowance
             _ = try candidateAllowance.beginPaidGrant(minutes: minutes, transactionID: 0, at: now, calendar: calendar)
             state.wakeState.pendingPurchase = WakePurchaseIntent(
-                dailyAllowanceDurationMinutes: minutes,
-                requestedAt: now
+                dailyAllowanceDurationMinutes: minutes
             )
         }
-    }
-
-    public func pendingWakePurchaseIntent() throws -> WakePurchaseIntent? {
-        try repository.load().wakeState.pendingPurchase
     }
 
     public func prepareDailyAllowancePurchaseDelivery(
@@ -160,8 +155,7 @@ public actor LockStore {
         calendar: Calendar = .current
     ) throws -> DailyAllowancePurchasePreparation {
         let state = try repository.load()
-        if state.wakeState.hasHandled(transactionID: transactionID) ||
-            state.dailyAllowance.lastPaidPurchaseTransactionID == transactionID {
+        if state.dailyAllowance.lastPaidPurchaseTransactionID == transactionID {
             return .alreadyHandled
         }
         guard let intent = state.wakeState.pendingPurchase,
@@ -169,7 +163,7 @@ public actor LockStore {
         else { throw WakeError.invalidPurchaseIntent }
         guard state.activeNormalLockBlockingDailyAllowance(at: now) == nil,
               state.dailyAllowance.activeGrant(at: now) == nil
-        else { return .credit }
+        else { return .deferred }
         var allowance = state.dailyAllowance
         do {
             return .grant(try allowance.beginPaidGrant(
@@ -179,7 +173,7 @@ public actor LockStore {
                 calendar: calendar
             ))
         } catch {
-            return .credit
+            return .deferred
         }
     }
 
@@ -191,8 +185,7 @@ public actor LockStore {
         calendar: Calendar = .current
     ) throws -> Bool {
         try update { state in
-            if state.wakeState.hasHandled(transactionID: transactionID) ||
-                state.dailyAllowance.lastPaidPurchaseTransactionID == transactionID {
+            if state.dailyAllowance.lastPaidPurchaseTransactionID == transactionID {
                 return false
             }
             guard let intent = state.wakeState.pendingPurchase,
@@ -213,21 +206,6 @@ public actor LockStore {
             guard committed == grant else { throw DailyAllowanceError.invalidGrant }
             state.wakeState.pendingPurchase = nil
             return true
-        }
-    }
-
-    public func creditDailyAllowancePurchase(transactionID: UInt64) throws -> WakePurchaseDelivery {
-        try update { state in
-            if state.wakeState.hasHandled(transactionID: transactionID) ||
-                state.dailyAllowance.lastPaidPurchaseTransactionID == transactionID {
-                return .alreadyHandled
-            }
-            guard state.wakeState.pendingPurchase?.dailyAllowanceDurationMinutes != nil else {
-                throw WakeError.invalidPurchaseIntent
-            }
-            state.wakeState.creditTransactionIDs.append(transactionID)
-            state.wakeState.pendingPurchase = nil
-            return .credited
         }
     }
 
@@ -380,9 +358,6 @@ public actor LockStore {
             }
             state.rules.removeAll { $0.id == id }
             state.wakeState.requests.removeAll { $0.ruleID == id }
-            if state.wakeState.pendingPurchase?.ruleID == id {
-                state.wakeState.pendingPurchase = nil
-            }
         }
     }
 
@@ -414,7 +389,7 @@ public actor LockStore {
             guard active.endsAt.timeIntervalSince(now) > WakePolicy.freeDelay else {
                 throw WakeError.freeWakeUnavailable
             }
-            if let existing = state.wakeState.request(for: active), existing.source == .delayed {
+            if let existing = state.wakeState.request(for: active) {
                 return existing
             }
             state.wakeState.requests.removeAll { $0.matches(active) }
@@ -422,8 +397,7 @@ public actor LockStore {
                 ruleID: active.id,
                 occurrenceStartedAt: active.startedAt,
                 requestedAt: now,
-                wakesAt: now.addingTimeInterval(WakePolicy.freeDelay),
-                source: .delayed
+                wakesAt: now.addingTimeInterval(WakePolicy.freeDelay)
             )
             state.wakeState.requests.append(request)
             return request
@@ -435,7 +409,7 @@ public actor LockStore {
             let now = now ?? Date()
             _ = try activeOccurrence(matching: lock, in: state, at: now)
             let originalCount = state.wakeState.requests.count
-            state.wakeState.requests.removeAll { $0.matches(lock) && $0.source == .delayed && $0.wakesAt > now }
+            state.wakeState.requests.removeAll { $0.matches(lock) && $0.wakesAt > now }
             guard state.wakeState.requests.count != originalCount else { throw WakeError.noWakeRequest }
             guard let rule = state.rules.first(where: { $0.id == lock.id }),
                   !LockPlanner().overlaps(rule: rule, existingState: state, now: now)
@@ -443,73 +417,9 @@ public actor LockStore {
         }
     }
 
-    public func beginWakePurchase(for lock: ActiveLock, at now: Date) throws {
-        try update { state in
-            guard state.wakeState.pendingPurchase == nil else { throw WakeError.purchaseAlreadyPending }
-            let active = try activeOccurrence(matching: lock, in: state, at: now)
-            state.wakeState.pendingPurchase = WakePurchaseIntent(
-                ruleID: active.id,
-                occurrenceStartedAt: active.startedAt,
-                requestedAt: now
-            )
-        }
-    }
-
     public func abandonWakePurchase() throws {
         try update { state in
             state.wakeState.pendingPurchase = nil
-        }
-    }
-
-    @discardableResult
-    public func deliverWakePurchase(transactionID: UInt64, at now: Date) throws -> WakePurchaseDelivery {
-        try update { state in
-            guard !state.wakeState.hasHandled(transactionID: transactionID),
-                  state.dailyAllowance.lastPaidPurchaseTransactionID != transactionID
-            else { return .alreadyHandled }
-            guard let intent = state.wakeState.pendingPurchase,
-                  let ruleID = intent.ruleID,
-                  intent.dailyAllowanceDurationMinutes == nil,
-                  let occurrenceStartedAt = intent.occurrenceStartedAt,
-                  let rule = state.rules.first(where: { $0.id == ruleID }),
-                  let active = rule.occurrence(containing: now),
-                  active.startedAt == occurrenceStartedAt,
-                  now < state.wakeState.effectiveEnd(of: active)
-            else {
-                state.wakeState.pendingPurchase = nil
-                state.wakeState.creditTransactionIDs.append(transactionID)
-                return .credited
-            }
-            state.wakeState.requests.removeAll { $0.matches(active) }
-            state.wakeState.requests.append(WakeRequest(
-                ruleID: active.id,
-                occurrenceStartedAt: active.startedAt,
-                requestedAt: intent.requestedAt,
-                wakesAt: now,
-                source: .purchase,
-                transactionID: transactionID
-            ))
-            state.wakeState.pendingPurchase = nil
-            return .unlocked
-        }
-    }
-
-    public func useWakeCredit(for lock: ActiveLock, at now: Date) throws {
-        try update { state in
-            let active = try activeOccurrence(matching: lock, in: state, at: now)
-            guard let transactionID = state.wakeState.creditTransactionIDs.first else {
-                throw WakeError.noWakeCredit
-            }
-            state.wakeState.creditTransactionIDs.removeFirst()
-            state.wakeState.requests.removeAll { $0.matches(active) }
-            state.wakeState.requests.append(WakeRequest(
-                ruleID: active.id,
-                occurrenceStartedAt: active.startedAt,
-                requestedAt: now,
-                wakesAt: now,
-                source: .purchase,
-                transactionID: transactionID
-            ))
         }
     }
 
@@ -538,8 +448,5 @@ private extension LockState {
         guard !deletedIDs.isEmpty else { return }
         rules.removeAll { deletedIDs.contains($0.id) }
         wakeState.requests.removeAll { deletedIDs.contains($0.ruleID) }
-        if let ruleID = wakeState.pendingPurchase?.ruleID, deletedIDs.contains(ruleID) {
-            wakeState.pendingPurchase = nil
-        }
     }
 }

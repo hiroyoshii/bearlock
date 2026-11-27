@@ -6,7 +6,7 @@
 
 Bear Lock is a self-control Screen Time app for people who want to protect focused time, sleep, study, or recovery periods from distracting apps. The user chooses apps or categories, chooses when the lock starts and ends, and Bear Lock applies a Screen Time shield during that window.
 
-The core behavior is intentional commitment with explicit wake-up options. On iOS, the user can schedule a free wake-up after 30 minutes or use the consumable immediate wake-up purchase/ticket for the selected occurrence; future repeats and other locks remain.
+The core behavior is intentional commitment with explicit wake-up options. On iOS, the user can schedule a free wake-up after 30 minutes for the selected occurrence; future repeats and other locks remain.
 
 ## What The App Does
 

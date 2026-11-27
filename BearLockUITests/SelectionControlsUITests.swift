@@ -211,6 +211,18 @@ final class SelectionControlsUITests: XCTestCase {
         captureScreenshot(named: "always-early-end-return")
     }
 
+    func testHoneyBearAppearsOnlyDuringPurchasedTemporaryUnlock() throws {
+        for (screen, hasHoneyBear) in [("allowancePaidTemporary", true), ("allowanceTemporary", false), ("allowanceLocked", false)] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-testing", "--reset-ui-testing-state", "--screenshot", screen, "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+            app.launch()
+            XCTAssertTrue(app.staticTexts["always-lock-row"].waitForExistence(timeout: 10))
+            XCTAssertEqual(app.images["paid-honey-bear"].exists, hasHoneyBear)
+            captureScreenshot(named: "honey-bear-\(screen)")
+            app.terminate()
+        }
+    }
+
     func testPaidTimedUnlockUsesSeparateDurationSheet() throws {
         let app = launchApprovedSeededApp(extraArguments: ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"])
         app.segmentedControls["lock-composer-mode-picker"].buttons.element(boundBy: 3).tap()
@@ -219,11 +231,11 @@ final class SelectionControlsUITests: XCTestCase {
         let paidUnlock = app.buttons["daily-allowance-paid-unlock-button"]
         XCTAssertTrue(paidUnlock.waitForExistence(timeout: 10))
         scrollToButton(paidUnlock, in: app)
-        XCTAssertEqual(paidUnlock.label, "時間を指定して解除")
+        XCTAssertEqual(paidUnlock.label, "はちみつタイム")
         captureScreenshot(named: "always-paid-unlock-entry-ja")
         paidUnlock.tap()
 
-        XCTAssertTrue(app.navigationBars["時間指定で解除"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["はちみつタイム"].waitForExistence(timeout: 5))
         let durationSlider = app.sliders["duration-slider"]
         XCTAssertTrue(durationSlider.waitForExistence(timeout: 5))
         XCTAssertEqual(durationSlider.value as? String, "30分")

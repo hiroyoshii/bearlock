@@ -38,7 +38,7 @@ public struct MonitoringSchedule: Equatable, Sendable {
             ? [dailyAllowanceBoundary(calendar: .current)] : []
         let grant = state.dailyAllowance.grant.flatMap { $0.expiresAt > now ? allowanceExpiry(for: $0, calendar: .current) : nil }
         return desired(for: state.rules, at: now) + daily + [grant].compactMap { $0 } + state.wakeState.requests.compactMap { request in
-            guard request.source == .delayed, request.wakesAt > now,
+            guard request.wakesAt > now,
                   let rule = state.rules.first(where: { $0.id == request.ruleID }),
                   let interval = rule.nextInterval(after: request.occurrenceStartedAt),
                   interval.start == request.occurrenceStartedAt,

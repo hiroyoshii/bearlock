@@ -5,10 +5,8 @@ import StoreKit
 
 @MainActor
 final class WakePurchaseStore: ObservableObject {
-    static let productID = WakeProduct.immediateWakeID
-    static let dailyAllowanceProductID = WakeProduct.timedAllowanceUnlockID
+    static let honeyProductID = WakeProduct.honeyID
 
-    @Published private(set) var product: Product?
     @Published private(set) var dailyAllowanceProduct: Product?
     @Published private(set) var isLoading = false
     @Published private(set) var isPurchasing = false
@@ -20,20 +18,7 @@ final class WakePurchaseStore: ObservableObject {
     private var abandon: (@MainActor @Sendable () async -> Void)?
     private var updatesTask: Task<Void, Never>?
     private var unfinishedTask: Task<Void, Never>?
-
-    var displayPrice: String? {
-        #if DEBUG
-        if usesStaticProduct || usesUITesting { return "¥500" }
-        #endif
-        return product?.displayPrice
-    }
-
-    var isAvailable: Bool {
-        #if DEBUG
-        if usesStaticProduct || usesUITesting { return true }
-        #endif
-        return product != nil
-    }
+    private var isRetryingUnfinished = false
 
     var dailyAllowanceDisplayPrice: String? {
         #if DEBUG
@@ -63,10 +48,7 @@ final class WakePurchaseStore: ObservableObject {
             }
         }
         unfinishedTask = Task { [weak self] in
-            for await result in Transaction.unfinished {
-                guard !Task.isCancelled else { return }
-                await self?.complete(result)
-            }
+            await self?.retryUnfinishedPurchases()
         }
     }
 
@@ -75,60 +57,46 @@ final class WakePurchaseStore: ObservableObject {
         unfinishedTask?.cancel()
     }
 
+    func retryUnfinishedPurchases() async {
+        guard deliver != nil, !isRetryingUnfinished else { return }
+        isRetryingUnfinished = true
+        defer { isRetryingUnfinished = false }
+        for await result in Transaction.unfinished {
+            guard !Task.isCancelled else { return }
+            await complete(result)
+        }
+    }
+
     func loadProduct() async {
         guard !usesStaticProduct, !usesUITesting,
-              (product == nil || dailyAllowanceProduct == nil), !isLoading
+              dailyAllowanceProduct == nil, !isLoading
         else { return }
         isLoading = true
         defer { isLoading = false }
         do {
-            let loadedProducts = try await Product.products(for: [Self.productID, Self.dailyAllowanceProductID])
+            let loadedProducts = try await Product.products(for: [Self.honeyProductID])
                 .filter { $0.type == .consumable }
-            product = loadedProducts.first { $0.id == Self.productID }
-            dailyAllowanceProduct = loadedProducts.first { $0.id == Self.dailyAllowanceProductID }
-            if product == nil {
-                diagnostics.record(
-                    "Purchase.wake.product.unavailable",
-                    level: .warning,
-                    detail: "product=\(Self.productID)"
-                )
-                message = L10n.string("Immediate wake-up is not available yet.")
-            } else {
-                diagnostics.record("Purchase.wake.product.loaded", detail: "product=\(Self.productID)")
-            }
+            dailyAllowanceProduct = loadedProducts.first { $0.id == Self.honeyProductID }
             if dailyAllowanceProduct == nil {
                 diagnostics.record("Purchase.dailyUnlock.product.unavailable", level: .warning,
-                    detail: "product=\(Self.dailyAllowanceProductID)")
+                    detail: "product=\(Self.honeyProductID)")
             } else {
-                diagnostics.record("Purchase.dailyUnlock.product.loaded", detail: "product=\(Self.dailyAllowanceProductID)")
+                diagnostics.record("Purchase.dailyUnlock.product.loaded", detail: "product=\(Self.honeyProductID)")
             }
         } catch {
             diagnostics.recordError(
                 "Purchase.wake.product.failed",
                 error: error,
-                detail: "product=\(Self.productID)"
+                detail: "product=\(Self.honeyProductID)"
             )
-            message = L10n.string("Immediate wake-up could not be loaded.")
+            message = L10n.string("Honey time could not be loaded.")
         }
     }
 
-    func purchase(
-        using purchase: @MainActor (Product) async throws -> Product.PurchaseResult
-    ) async {
-        await performPurchase(product, using: purchase)
-    }
-
     func purchaseDailyAllowanceUnlock(
-        using purchase: @MainActor (Product) async throws -> Product.PurchaseResult
-    ) async {
-        await performPurchase(dailyAllowanceProduct, using: purchase)
-    }
-
-    private func performPurchase(
-        _ product: Product?,
         using performPurchase: @MainActor (Product) async throws -> Product.PurchaseResult
     ) async {
-        guard !usesStaticProduct, !usesUITesting, !isPurchasing, let product else { return }
+        guard !usesStaticProduct, !usesUITesting, !isPurchasing, let product = dailyAllowanceProduct else { return }
         guard AppStore.canMakePayments else {
             diagnostics.record(
                 "Purchase.wake.notAllowed",
@@ -154,9 +122,7 @@ final class WakePurchaseStore: ObservableObject {
                 message = L10n.string("The purchase could not be completed.")
             case .pending:
                 diagnostics.record("Purchase.wake.pending", detail: "product=\(product.id)")
-                message = product.id == Self.dailyAllowanceProductID
-                    ? L10n.string("The timed unlock purchase is pending approval.")
-                    : L10n.string("The purchase is pending. If this lock ends first, the purchase becomes a wake-up ticket.")
+                message = L10n.string("The honey time purchase is pending approval.")
             @unknown default:
                 diagnostics.record(
                     "Purchase.wake.failed",
@@ -185,7 +151,7 @@ final class WakePurchaseStore: ObservableObject {
     private func complete(_ result: VerificationResult<Transaction>) async {
         switch result {
         case let .verified(transaction):
-            guard [Self.productID, Self.dailyAllowanceProductID].contains(transaction.productID),
+            guard transaction.productID == Self.honeyProductID,
                   transaction.productType == .consumable else { return }
             diagnostics.record(
                 "Purchase.wake.verified",
@@ -202,27 +168,25 @@ final class WakePurchaseStore: ObservableObject {
                 message = L10n.string("The purchase could not be verified.")
                 return
             }
+            lastDelivery = delivery
+            guard delivery != .deferred else {
+                message = L10n.string("This purchase is waiting for delivery. Reopen Bear Lock when a temporary unlock is available.")
+                return
+            }
             await transaction.finish()
             diagnostics.record(
                 "Purchase.wake.finished",
                 detail: "product=\(transaction.productID) transaction=\(transaction.id) delivery=\(delivery)"
             )
-            lastDelivery = delivery
-            switch delivery {
-            case .unlocked, .allowanceUnlocked, .alreadyHandled:
-                message = nil
-            case .credited:
-                message = L10n.string("This lock already ended. Your wake-up ticket is saved for next time.")
-            }
+            message = nil
         case let .unverified(transaction, error):
+            guard transaction.productID == Self.honeyProductID else { return }
             diagnostics.recordError(
                 "Purchase.wake.unverified",
                 error: error,
                 detail: "product=\(transaction.productID) transaction=\(transaction.id)"
             )
-            if [Self.productID, Self.dailyAllowanceProductID].contains(transaction.productID) {
-                await abandon?()
-            }
+            await abandon?()
             message = L10n.string("The purchase could not be verified.")
         }
     }

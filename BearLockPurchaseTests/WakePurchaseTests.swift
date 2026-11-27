@@ -9,7 +9,7 @@ final class WakePurchaseTests: XCTestCase {
     private var store: WakePurchaseStore!
     private var deliveredTransactions: [UInt64] = []
     private var abandonCount = 0
-    private var deliveryToReturn: WakePurchaseDelivery = .unlocked
+    private var deliveryToReturn: WakePurchaseDelivery = .allowanceUnlocked
 
     override func setUp() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "SupportProducts", withExtension: "storekit"))
@@ -38,21 +38,6 @@ final class WakePurchaseTests: XCTestCase {
         abandonCount = 0
     }
 
-    func testWakeProductLoadsAndVerifiedPurchaseIsDeliveredBeforeFinish() async throws {
-        await store.loadProduct()
-        XCTAssertEqual(store.product?.id, WakePurchaseStore.productID)
-        XCTAssertEqual(store.product?.type, .consumable)
-
-        await store.purchase(using: performPurchase)
-
-        XCTAssertEqual(deliveredTransactions.count, 1)
-        XCTAssertEqual(store.lastDelivery, .unlocked)
-        XCTAssertFalse(store.isPurchasing)
-        let finishedEvent = try XCTUnwrap(DiagnosticsLogger.shared.snapshot().events.first { $0.name == "Purchase.wake.finished" })
-        XCTAssertTrue(finishedEvent.detail?.contains("product=\(WakePurchaseStore.productID)") == true)
-        XCTAssertTrue(finishedEvent.detail?.contains("delivery=unlocked") == true)
-    }
-
     func testVerifiedTimedAllowancePurchaseIsDeliveredBeforeTransactionFinish() async throws {
         deliveryToReturn = .allowanceUnlocked
         await store.loadProduct()
@@ -63,7 +48,7 @@ final class WakePurchaseTests: XCTestCase {
         XCTAssertEqual(store.lastDelivery, .allowanceUnlocked)
         XCTAssertNil(store.message)
         let finishedEvent = try XCTUnwrap(DiagnosticsLogger.shared.snapshot().events.first { $0.name == "Purchase.wake.finished" })
-        XCTAssertTrue(finishedEvent.detail?.contains("product=\(WakePurchaseStore.dailyAllowanceProductID)") == true)
+        XCTAssertTrue(finishedEvent.detail?.contains("product=\(WakePurchaseStore.honeyProductID)") == true)
         XCTAssertTrue(finishedEvent.detail?.contains("delivery=allowanceUnlocked") == true)
     }
 
@@ -71,7 +56,7 @@ final class WakePurchaseTests: XCTestCase {
         await store.loadProduct()
         try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
 
-        await store.purchase(using: performPurchase)
+        await store.purchaseDailyAllowanceUnlock(using: performPurchase)
 
         XCTAssertEqual(abandonCount, 1)
         XCTAssertTrue(deliveredTransactions.isEmpty)
@@ -81,19 +66,36 @@ final class WakePurchaseTests: XCTestCase {
         XCTAssertTrue(DiagnosticsLogger.shared.snapshot().events.contains { $0.name == "Purchase.wake.failed" })
     }
 
-    func testApprovedAskToBuyCanBecomeCredit() async throws {
+    func testApprovedAskToBuyDeliversTimedUnlock() async throws {
         store = WakePurchaseStore()
-        store.start(deliver: { _, _ in .credited }, abandon: {})
+        store.start(deliver: { _, _ in .allowanceUnlocked }, abandon: {})
         await store.loadProduct()
         session.askToBuyEnabled = true
 
-        await store.purchase(using: performPurchase)
+        await store.purchaseDailyAllowanceUnlock(using: performPurchase)
         let transaction = try XCTUnwrap(session.allTransactions().first)
         try session.approveAskToBuyTransaction(identifier: transaction.identifier)
 
-        try await eventually { self.store.lastDelivery == .credited }
-        XCTAssertEqual(store.message, L10n.string("This lock already ended. Your wake-up ticket is saved for next time."))
+        try await eventually { self.store.lastDelivery == .allowanceUnlocked }
+        XCTAssertNil(store.message)
         XCTAssertTrue(DiagnosticsLogger.shared.snapshot().events.contains { $0.name == "Purchase.wake.finished" })
+    }
+
+    func testDeferredTimedPurchaseRemainsUnfinishedAndIsDeliveredOnForegroundRetry() async throws {
+        deliveryToReturn = .deferred
+        await store.loadProduct()
+        await store.purchaseDailyAllowanceUnlock(using: performPurchase)
+        XCTAssertEqual(store.lastDelivery, .deferred)
+        XCTAssertNotNil(store.message)
+        let unfinished = try await synchronizedUnfinishedTransactionIDs()
+        XCTAssertFalse(unfinished.isEmpty)
+        XCTAssertFalse(DiagnosticsLogger.shared.snapshot().events.contains { $0.name == "Purchase.wake.finished" })
+
+        deliveryToReturn = .allowanceUnlocked
+        await store.retryUnfinishedPurchases()
+        XCTAssertEqual(store.lastDelivery, .allowanceUnlocked)
+        XCTAssertNil(store.message)
+        try await eventually { (try? await synchronizedUnfinishedTransactionIDs().isEmpty) == true }
     }
 
     private func performPurchase(_ product: Product) async throws -> Product.PurchaseResult {

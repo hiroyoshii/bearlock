@@ -8,7 +8,6 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigationPath = NavigationPath()
     @State private var wakeTarget: ActiveLock?
-    @State private var showsWakeResult = false
     @State private var launchDestination: ShieldLaunchDestination?
 
     var body: some View {
@@ -61,9 +60,6 @@ struct RootView: View {
                 await activate()
             }
         }
-        .onChange(of: model.wakeCompletionID) { _, completionID in
-            if completionID != nil { showsWakeResult = true }
-        }
         .wakeOptionsDialog(target: $wakeTarget)
         .alert("Bear Lock", isPresented: wakePurchaseMessageBinding) {
             Button("OK", role: .cancel) {
@@ -71,11 +67,6 @@ struct RootView: View {
             }
         } message: {
             Text(wakePurchaseStore.message ?? "")
-        }
-        .sheet(isPresented: $showsWakeResult, onDismiss: wakePurchaseStore.clearResult) {
-            WakeResultView()
-                .presentationDetents([.large])
-                .interactiveDismissDisabled()
         }
     }
 
@@ -100,6 +91,7 @@ struct RootView: View {
         let opensWakeOptions = destination == .wake
         if opensWakeOptions { navigationPath = NavigationPath() }
         await model.refresh()
+        await wakePurchaseStore.retryUnfinishedPurchases()
         if opensWakeOptions {
             for _ in 0..<40 where model.isRefreshing {
                 try? await Task.sleep(for: .milliseconds(50))
