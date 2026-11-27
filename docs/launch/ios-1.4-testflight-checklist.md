@@ -18,7 +18,7 @@ This checklist prepares the timed paid unlock for App Store Connect and TestFlig
 
 The ¥500 price is the product decision for this release. `BearLockPurchaseTests/SupportProducts.storekit` is only the local StoreKit test configuration; it does not create or configure the App Store Connect product.
 
-The app loads this exact product ID through StoreKit. If StoreKit cannot return it, the “Honey time” button stays disabled. A TestFlight build uses App Store Connect product data through the Sandbox, not the local `.storekit` file.
+The app loads this exact product ID through StoreKit. If StoreKit cannot return it, the “Choose unlock time” button stays disabled. A TestFlight build uses App Store Connect product data through the Sandbox, not the local `.storekit` file.
 
 ## App Store Connect setup
 
@@ -76,8 +76,8 @@ Use short durations for expiry checks where practical, then test one duration ov
 ## App Review preparation
 
 - [ ] Verify the App Store Connect product's display name and price match the purchase sheet on a TestFlight device.
-- [x] Re-capture the Japanese Honey purchase sheet with its new name and bear description: [Honey IAP review screenshot](../../ci-screenshots/app-store-ja/paidUnlockReview.png). Use this file for the Honey IAP review attachment; the old attachment is removed. It uses one slider, with 15-minute steps from 15 to 1,440 minutes and a 30-minute default; it has no preset buttons. This is separate from the 10 app version screenshots and is not proof of a completed purchase. It shows the screenshot fixture price ¥500; set the App Store Connect price to ¥500 before submitting.
-- [ ] Add review notes explaining how to configure an Always Lock, open **Honey time / はちみつタイム**, enter a duration, and complete the Sandbox purchase.
+- [x] Re-capture the Japanese Honey purchase sheet with the standard timed-unlock wording: [Honey IAP review screenshot](../../ci-screenshots/app-store-ja/paidUnlockReview.png). Use this file for the Honey IAP review attachment; the old attachment is removed. It uses one slider, with 15-minute steps from 15 to 1,440 minutes and a 30-minute default; it has no preset buttons. This is separate from the 10 app version screenshots and is not proof of a completed purchase. It shows the screenshot fixture price ¥500; set the App Store Connect price to ¥500 before submitting.
+- [ ] Add review notes explaining how to configure an Always Lock, open **Choose unlock time / 時間を指定して解除**, enter a duration, and complete the Sandbox purchase.
 - [ ] Attach the current app version/build and the new consumable product to the intended review submission when ready to release.
 - [ ] Keep submission for review separate from TestFlight testing; App Store Connect Sandbox testing does not require prior IAP approval.
 

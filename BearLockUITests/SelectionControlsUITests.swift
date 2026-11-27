@@ -231,11 +231,11 @@ final class SelectionControlsUITests: XCTestCase {
         let paidUnlock = app.buttons["daily-allowance-paid-unlock-button"]
         XCTAssertTrue(paidUnlock.waitForExistence(timeout: 10))
         scrollToButton(paidUnlock, in: app)
-        XCTAssertEqual(paidUnlock.label, "はちみつタイム")
+        XCTAssertEqual(paidUnlock.label, "時間を指定して解除")
         captureScreenshot(named: "always-paid-unlock-entry-ja")
         paidUnlock.tap()
 
-        XCTAssertTrue(app.navigationBars["はちみつタイム"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["時間指定で解除"].waitForExistence(timeout: 5))
         let durationSlider = app.sliders["duration-slider"]
         XCTAssertTrue(durationSlider.waitForExistence(timeout: 5))
         XCTAssertEqual(durationSlider.value as? String, "30分")

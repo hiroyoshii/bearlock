@@ -89,7 +89,7 @@ final class WakePurchaseStore: ObservableObject {
                 error: error,
                 detail: "product=\(Self.honeyProductID)"
             )
-            message = L10n.string("Honey time could not be loaded.")
+            message = L10n.string("Timed unlock could not be loaded.")
         }
     }
 
@@ -122,7 +122,7 @@ final class WakePurchaseStore: ObservableObject {
                 message = L10n.string("The purchase could not be completed.")
             case .pending:
                 diagnostics.record("Purchase.wake.pending", detail: "product=\(product.id)")
-                message = L10n.string("The honey time purchase is pending approval.")
+                message = L10n.string("The timed unlock purchase is pending approval.")
             @unknown default:
                 diagnostics.record(
                     "Purchase.wake.failed",

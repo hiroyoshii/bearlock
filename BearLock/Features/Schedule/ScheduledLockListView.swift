@@ -201,7 +201,7 @@ private struct DailyAllowanceLockRow: View {
                         .accessibilityLabel("Bear eating honey")
                         .accessibilityIdentifier("paid-honey-bear")
                 }
-                Text(grant.isPurchased ? "Honey time" : "Temporarily unlocked")
+                Text(grant.isPurchased ? "Purchased temporary unlock" : "Temporarily unlocked")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.steel)
                 Text(L10n.format("Relocks at %@", dailyAllowanceExpiryDisplay(grant.expiresAt)))
                     .font(.caption).foregroundStyle(AppTheme.steel)
@@ -249,7 +249,7 @@ private struct DailyAllowanceLockRow: View {
         Button {
             showsPaidUnlockSheet = true
         } label: {
-            Label("Honey time", systemImage: "creditcard")
+            Label("Choose unlock time", systemImage: "creditcard")
         }
         .buttonStyle(.bordered)
         .disabled(!wakePurchaseStore.isDailyAllowancePurchaseAvailable || wakePurchaseStore.isPurchasing || model.isUpdatingLock)
@@ -292,7 +292,7 @@ private struct PaidDailyAllowanceUnlockSheet: View {
             Form {
                 Section {
                     if let price {
-                        LabeledContent("Honey time price", value: price)
+                        LabeledContent("Unlock price", value: price)
                             .font(.title3.bold())
                             .foregroundStyle(AppTheme.navy)
                             .accessibilityIdentifier("paid-daily-unlock-price")
@@ -311,8 +311,6 @@ private struct PaidDailyAllowanceUnlockSheet: View {
                         .font(.caption).foregroundStyle(AppTheme.steel)
                 }
                 Section {
-                    Text("Enjoy a honey-eating bear during your timed unlock.")
-                        .font(.footnote).foregroundStyle(AppTheme.steel)
                     Text("This purchase does not use today's allowance. Bear Lock returns when the selected time ends.")
                         .font(.footnote).foregroundStyle(AppTheme.steel)
                 }
@@ -324,7 +322,7 @@ private struct PaidDailyAllowanceUnlockSheet: View {
                         dismiss()
                     }
                 } label: {
-                    Text(price.map { L10n.format("Start honey time (%@)", $0) } ?? L10n.string("Start honey time"))
+                    Text(price.map { L10n.format("Purchase timed unlock (%@)", $0) } ?? L10n.string("Purchase timed unlock"))
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -336,7 +334,7 @@ private struct PaidDailyAllowanceUnlockSheet: View {
                 .padding(.vertical, 12)
                 .background(.regularMaterial)
             }
-            .navigationTitle("Honey time")
+            .navigationTitle("Time-limited unlock")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
