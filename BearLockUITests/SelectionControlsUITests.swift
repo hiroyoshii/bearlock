@@ -246,7 +246,7 @@ final class SelectionControlsUITests: XCTestCase {
         XCTAssertTrue(purchase.label.contains("¥500"))
         XCTAssertTrue(purchase.isHittable, "Purchase must be visible without scrolling the sheet")
         XCTAssertTrue(app.frame.contains(purchase.frame))
-        XCTAssertTrue(app.descendants(matching: .any)["paid-daily-unlock-price"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["paid-daily-unlock-price"].exists)
         captureScreenshot(named: "always-paid-unlock-duration-ja")
     }
 

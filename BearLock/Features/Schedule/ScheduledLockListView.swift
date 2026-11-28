@@ -291,12 +291,6 @@ private struct PaidDailyAllowanceUnlockSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    if let price {
-                        LabeledContent("Unlock price", value: price)
-                            .font(.title3.bold())
-                            .foregroundStyle(AppTheme.navy)
-                            .accessibilityIdentifier("paid-daily-unlock-price")
-                    }
                     DurationPickerControl(
                         minutes: $durationMinutes,
                         minimumMinutes: 15,
@@ -322,9 +316,14 @@ private struct PaidDailyAllowanceUnlockSheet: View {
                         dismiss()
                     }
                 } label: {
-                    Text(price.map { L10n.format("Purchase timed unlock (%@)", $0) } ?? L10n.string("Purchase timed unlock"))
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    HStack(spacing: 8) {
+                        Text("🍯")
+                            .font(.system(size: 24))
+                            .accessibilityHidden(true)
+                        Text(price.map { L10n.format("Purchase timed unlock (%@)", $0) } ?? L10n.string("Purchase timed unlock"))
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(AppTheme.navy)
@@ -342,7 +341,7 @@ private struct PaidDailyAllowanceUnlockSheet: View {
                 }
             }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.height(500), .large])
     }
 }
 
