@@ -106,7 +106,7 @@ Bear Lock uses Screen Time APIs for voluntary self-control app blocking. To test
 
 During an active regular lock, the user can request a free wake-up after 30 minutes. Future recurring occurrences remain scheduled. Immediate wake-up purchases and wake-up tickets are no longer offered.
 
-The separate Always Lock timed-unlock consumable remains available. Its product and review information are maintained in [the iOS 1.4 checklist](ios-1.4-testflight-checklist.md).
+Usage Limits is a monthly subscription that includes temporary unlocks within a daily allowance. See the subscription details in [the iOS 1.4 checklist](ios-1.4-testflight-checklist.md).
 
 ## Screenshot Candidates
 

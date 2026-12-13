@@ -4,7 +4,7 @@ import BearLockCore
 struct RootView: View {
     @AppStorage("hasSeenIntroduction") private var hasSeenIntroduction = false
     @EnvironmentObject private var model: BearLockAppModel
-    @EnvironmentObject private var wakePurchaseStore: WakePurchaseStore
+    @EnvironmentObject private var usageLimitsSubscription: UsageLimitsSubscriptionStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigationPath = NavigationPath()
     @State private var wakeTarget: ActiveLock?
@@ -54,6 +54,18 @@ struct RootView: View {
         .task {
             await activate()
         }
+        .task {
+            guard usesStoreKit else { return }
+            await usageLimitsSubscription.observeTransactions(save: model.updateUsageLimitsSubscription)
+        }
+        .task(id: model.lockState.dailyAllowance.subscriptionExpiresAt) {
+            guard usesStoreKit, let expiry = model.lockState.dailyAllowance.subscriptionExpiresAt,
+                  expiry > Date() else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
+            } catch { return }
+            await usageLimitsSubscription.refreshEntitlement(save: model.updateUsageLimitsSubscription)
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task {
@@ -61,13 +73,6 @@ struct RootView: View {
             }
         }
         .wakeOptionsDialog(target: $wakeTarget)
-        .alert("Bear Lock", isPresented: wakePurchaseMessageBinding) {
-            Button("OK", role: .cancel) {
-                wakePurchaseStore.clearResult()
-            }
-        } message: {
-            Text(wakePurchaseStore.message ?? "")
-        }
     }
 
     private var errorBinding: Binding<Bool> {
@@ -77,11 +82,12 @@ struct RootView: View {
         )
     }
 
-    private var wakePurchaseMessageBinding: Binding<Bool> {
-        Binding(
-            get: { wakePurchaseStore.message != nil },
-            set: { if !$0 { wakePurchaseStore.clearResult() } }
-        )
+    private var usesStoreKit: Bool {
+        #if DEBUG
+        !ProcessInfo.processInfo.arguments.contains("--ui-testing")
+        #else
+        true
+        #endif
     }
 
     @MainActor
@@ -91,7 +97,9 @@ struct RootView: View {
         let opensWakeOptions = destination == .wake
         if opensWakeOptions { navigationPath = NavigationPath() }
         await model.refresh()
-        await wakePurchaseStore.retryUnfinishedPurchases()
+        if usesStoreKit {
+            await usageLimitsSubscription.refreshEntitlement(save: model.updateUsageLimitsSubscription)
+        }
         if opensWakeOptions {
             for _ in 0..<40 where model.isRefreshing {
                 try? await Task.sleep(for: .milliseconds(50))

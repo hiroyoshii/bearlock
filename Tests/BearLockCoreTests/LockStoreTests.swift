@@ -8,7 +8,7 @@ final class LockStoreTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         var allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60))
+            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60), subscriptionExpiresAt: .distantFuture)
         let grant = try allowance.beginGrant(minutes: 10, at: now, calendar: calendar)
         let repository = InMemoryLockRepository(state: LockState(targetSelections: [target], dailyAllowance: allowance))
         let store = LockStore(repository: repository)
@@ -22,79 +22,27 @@ final class LockStoreTests: XCTestCase {
         XCTAssertEqual(saved.dailyAllowance.remainingMinutes(at: endAt, calendar: calendar), 57)
     }
 
-    func testPaidDailyAllowancePurchaseUsesIndependentTemporaryGrantAndDeduplicates() async throws {
+    func testSubscriptionRefreshKeepsTheLegacyBalanceAcrossASubsequentTimeZoneChange() async throws {
         let now = date("2026-08-27T12:00:00Z")
-        let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
-        var allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60))
-        allowance.usageDayStart = Calendar.current.startOfDay(for: now)
-        allowance.consumedMinutes = 20
-        let repository = InMemoryLockRepository(state: LockState(targetSelections: [target], dailyAllowance: allowance))
-        let store = LockStore(repository: repository)
-        try await store.beginDailyAllowancePurchase(minutes: 45, at: now)
-
-        let preparation = try await store.prepareDailyAllowancePurchaseDelivery(transactionID: 77, at: now)
-        guard case let .grant(grant) = preparation else { return XCTFail("Expected a prepared unlock") }
-        XCTAssertEqual(grant.expiresAt, now.addingTimeInterval(45 * 60))
-        let committed = try await store.commitDailyAllowancePurchase(grant, transactionID: 77, at: now)
-        XCTAssertTrue(committed)
-
-        let state = try await store.snapshot(at: now)
-        XCTAssertEqual(state.dailyAllowance.consumedMinutes, 20)
-        XCTAssertEqual(state.dailyAllowance.remainingMinutes(at: now), 40)
-        XCTAssertEqual(state.dailyAllowance.activeGrant(at: now), grant)
-        XCTAssertFalse(try state.shieldSlotDecisions(at: now).contains { $0.storeName == DailyAllowanceState.shieldStoreName })
-        XCTAssertTrue(try state.shieldSlotDecisions(at: grant.expiresAt).contains { $0.storeName == DailyAllowanceState.shieldStoreName })
-        let duplicate = try await store.prepareDailyAllowancePurchaseDelivery(transactionID: 77, at: now)
-        XCTAssertEqual(duplicate, .alreadyHandled)
-    }
-
-    func testPaidDailyAllowancePurchaseCannotBypassMatchingNormalLock() async throws {
-        let now = date("2026-08-27T12:00:00Z")
-        let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
-        let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60))
-        let activeRule = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 3600,
-            targetSelectionID: target.id)
-        let repository = InMemoryLockRepository(state: LockState(targetSelections: [target], rules: [activeRule], dailyAllowance: allowance))
+        var tokyo = Calendar(identifier: .gregorian)
+        tokyo.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        var taipei = tokyo
+        taipei.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Taipei"))
+        let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(isEnabled: true,
+            targetSelection: LockTargetSelectionRef(tokenData: Data([1])), dailyLimitMinutes: 15),
+            usageDayStart: tokyo.startOfDay(for: now), consumedMinutes: 15)
+        let repository = InMemoryLockRepository(state: LockState(dailyAllowance: allowance))
         let store = LockStore(repository: repository)
 
-        do {
-            try await store.beginDailyAllowancePurchase(minutes: 45, at: now)
-            XCTFail("Purchase must not be offered while the same target remains normally locked")
-        } catch {
-            XCTAssertEqual(error as? DailyAllowanceError, .blockedByNormalLock)
-        }
-        let state = try repository.load()
-        XCTAssertNil(state.wakeState.pendingPurchase)
-        XCTAssertEqual(state.dailyAllowance, allowance)
+        try await store.setDailyAllowanceSubscriptionExpiry(.distantFuture, calendar: tokyo)
+        try await store.setDailyAllowanceSubscriptionExpiry(.distantFuture, calendar: taipei)
+
+        let saved = try repository.load().dailyAllowance
+        XCTAssertEqual(saved.dayTimeZoneIdentifier, tokyo.timeZone.identifier)
+        XCTAssertEqual(saved.remainingMinutes(at: now, calendar: taipei), 0)
     }
 
-    func testTimedPurchaseWaitsForNormalLockWithoutCreatingWakeCredit() async throws {
-        let now = date("2026-08-27T12:00:00Z")
-        let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
-        let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60))
-        let repository = InMemoryLockRepository(state: LockState(targetSelections: [target], dailyAllowance: allowance))
-        let store = LockStore(repository: repository)
-        try await store.beginDailyAllowancePurchase(minutes: 45, at: now)
-        var blocked = try repository.load()
-        blocked.rules = [LockRule(kind: .immediate, startsAt: now, duration: 3600, targetSelectionID: target.id)]
-        try repository.save(blocked)
-
-        let deferred = try await store.prepareDailyAllowancePurchaseDelivery(transactionID: 88, at: now)
-        XCTAssertEqual(deferred, .deferred)
-        XCTAssertEqual(try repository.load(), blocked)
-
-        let later = now.addingTimeInterval(3600)
-        let preparation = try await store.prepareDailyAllowancePurchaseDelivery(transactionID: 88, at: later)
-        guard case let .grant(grant) = preparation else { return XCTFail("Expected the original purchase to remain deliverable") }
-        _ = try await store.commitDailyAllowancePurchase(grant, transactionID: 88, at: later)
-        XCTAssertEqual(try repository.load().dailyAllowance.grant?.durationMinutes, 45)
-        XCTAssertNil(try repository.load().wakeState.pendingPurchase)
-    }
-
-    func testLegacyImmediateWakeDataPreservesEndTimeAndDoesNotBlockTimedPurchase() async throws {
+    func testLegacyImmediateWakeDataPreservesEndTime() async throws {
         let now = date("2026-08-27T12:00:00Z")
         let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
         let rule = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 3600, targetSelectionID: target.id)
@@ -114,17 +62,13 @@ final class LockStoreTests: XCTestCase {
         ]
         let decoded = try JSONDecoder().decode(LockState.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertTrue(decoded.activeLocks(at: now).isEmpty)
-        let repository = InMemoryLockRepository(state: decoded)
-        let store = LockStore(repository: repository)
-        try await store.beginDailyAllowancePurchase(minutes: 45, at: now)
-        XCTAssertEqual(try repository.load().wakeState.pendingPurchase?.dailyAllowanceDurationMinutes, 45)
     }
 
     func testPrepareGrantRejectsFullNormalLockOverlapWithoutConsumingBudget() async throws {
         let now = date("2026-08-27T12:00:00Z")
         let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
         let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60))
+            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60), subscriptionExpiresAt: .distantFuture)
         let activeRule = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 3600,
             targetSelectionID: target.id)
         let repository = InMemoryLockRepository(state: LockState(targetSelections: [target], rules: [activeRule], dailyAllowance: allowance))

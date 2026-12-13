@@ -20,13 +20,18 @@ final class BearLockMonitorExtension: DeviceActivityMonitor {
         do {
             let state = try JSONFileLockRepository(fileURL: AppGroup.lockStateURL).load()
             let controller = ManagedSettingsShieldController()
+            let now = Date()
             if activity.rawValue.hasPrefix("bearlock.wake.") || activity.rawValue == "bearlock.daily.boundary" {
-                try controller.reconcile(state: state, at: Date())
-            } else if activity.rawValue.hasPrefix("bearlock.daily.grant.") {
-                try controller.reconcile(storeName: DailyAllowanceState.shieldStoreName, state: state, at: Date())
-                DeviceActivityCenter().stopMonitoring([activity])
+                try controller.reconcile(state: state, at: now)
+            } else if activity.rawValue.hasPrefix(MonitoringSchedule.subscriptionExpiryPrefix) {
+                try controller.reconcile(storeName: DailyAllowanceState.shieldStoreName, state: state, at: now)
+            } else if activity.rawValue.hasPrefix(DailyAllowanceGrant.monitoringNamePrefix) {
+                try controller.reconcile(storeName: DailyAllowanceState.shieldStoreName, state: state, at: now)
+                if state.dailyAllowance.grant?.needsExpiryMonitor(named: activity.rawValue, at: now) != true {
+                    DeviceActivityCenter().stopMonitoring([activity])
+                }
             } else {
-                try controller.reconcile(storeName: activity.rawValue, state: state, at: Date())
+                try controller.reconcile(storeName: activity.rawValue, state: state, at: now)
             }
             diagnostics.record("DeviceActivity.\(callback).finished")
         } catch {

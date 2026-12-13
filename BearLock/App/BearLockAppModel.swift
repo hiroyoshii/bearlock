@@ -191,6 +191,9 @@ final class BearLockAppModel: ObservableObject {
         }
 
         state.selectedTargetID = target.id
+        if !arguments.contains("--ui-testing-unsubscribed") {
+            state.dailyAllowance.subscriptionExpiresAt = now.addingTimeInterval(86_400)
+        }
         do {
             var existingState = try repository.load()
             if existingState.targetSelections.isEmpty {
@@ -199,6 +202,7 @@ final class BearLockAppModel: ObservableObject {
                 existingState.rules = state.rules
                 existingState.wakeState = state.wakeState
                 existingState.selectedTargetID = state.selectedTargetID
+                existingState.dailyAllowance.subscriptionExpiresAt = state.dailyAllowance.subscriptionExpiresAt
                 try repository.save(existingState)
             }
         } catch {
@@ -206,6 +210,17 @@ final class BearLockAppModel: ObservableObject {
         }
     }
     #endif
+
+    func updateUsageLimitsSubscription(expiresAt: Date?) async -> Bool {
+        do {
+            try await lockStore.setDailyAllowanceSubscriptionExpiry(expiresAt)
+            await synchronizeAndReconcile()
+            return readStatus == .loaded
+        } catch {
+            recordError("UsageLimits.subscription.save.failed", error)
+            return false
+        }
+    }
 
     func refresh() async {
         guard !isRefreshing, !isCreatingLock, !isUpdatingLock, !isHandlingWake else { return }
@@ -327,17 +342,15 @@ final class BearLockAppModel: ObservableObject {
         var candidate = lockState.dailyAllowance
         do {
             try candidate.configure(policy, at: now)
-            var candidateState = lockState
-            candidateState.dailyAllowance = candidate
-            try MonitoringSchedule.validateCapacity(for: candidateState, at: now)
+            let boundary = MonitoringSchedule.dailyAllowanceBoundary(calendar: candidate.dayCalendar())
             var registeredBoundary = false
             if authorizationStatus == .approved, candidate.requiresBoundaryMonitoring(at: now) {
-                registeredBoundary = try scheduleController.register(MonitoringSchedule.dailyAllowanceBoundary())
+                registeredBoundary = try scheduleController.register(boundary)
             }
             do {
                 try await lockStore.configureDailyAllowance(policy, at: now)
             } catch {
-                if registeredBoundary { try? scheduleController.stopMonitoring("bearlock.daily.boundary") }
+                if registeredBoundary { try? scheduleController.stopMonitoring(boundary.name) }
                 throw error
             }
         } catch {
@@ -380,22 +393,6 @@ final class BearLockAppModel: ObservableObject {
     func endDailyAllowanceGrant(id: UUID) async -> OperationOutcome {
         await performSavedOperation("DailyAllowance.end") {
             try await lockStore.endDailyAllowanceGrant(id: id)
-        }
-    }
-
-    func beginDailyAllowancePurchase(minutes: Int) async -> Bool {
-        guard authorizationStatus == .approved,
-              !isCreatingLock, !isUpdatingLock, !isHandlingWake
-        else { return false }
-        isHandlingWake = true
-        defer { isHandlingWake = false; refreshDiagnostics() }
-        do {
-            try await lockStore.beginDailyAllowancePurchase(minutes: minutes)
-            lockState = try await lockStore.snapshot()
-            return true
-        } catch {
-            recordError("DailyAllowance.purchase.begin.failed", error)
-            return false
         }
     }
 
@@ -474,54 +471,6 @@ final class BearLockAppModel: ObservableObject {
     func cancelFreeWake(for lock: ActiveLock) async -> OperationOutcome {
         await performSavedOperation("Wake.delayed.cancel", wake: true) {
             try await lockStore.cancelFreeWake(for: lock)
-        }
-    }
-
-    func abandonWakePurchase() async {
-        do {
-            try await lockStore.abandonWakePurchase()
-            lockState = try await lockStore.snapshot()
-        } catch {
-            recordError("Wake.purchase.abandon.failed", error, presentAlert: false)
-        }
-    }
-
-    func deliverWakePurchase(transactionID: UInt64, productID: String) async -> WakePurchaseDelivery? {
-        guard productID == WakeProduct.honeyID else { return nil }
-        return await deliverDailyAllowancePurchase(transactionID: transactionID)
-    }
-
-    private func deliverDailyAllowancePurchase(transactionID: UInt64) async -> WakePurchaseDelivery? {
-        guard !isCreatingLock, !isUpdatingLock, !isHandlingWake else { return nil }
-        isHandlingWake = true
-        defer { isHandlingWake = false; refreshDiagnostics() }
-        var registeredMonitor: String?
-        do {
-            switch try await lockStore.prepareDailyAllowancePurchaseDelivery(transactionID: transactionID) {
-            case .alreadyHandled:
-                await synchronizeAndReconcile()
-                return .alreadyHandled
-            case .deferred:
-                return .deferred
-            case let .grant(grant):
-                let monitor = MonitoringSchedule.allowanceExpiry(for: grant)
-                guard try scheduleController.register(monitor) else {
-                    throw DailyAllowanceError.monitoringUnavailable
-                }
-                registeredMonitor = monitor.name
-                do {
-                    _ = try await lockStore.commitDailyAllowancePurchase(grant, transactionID: transactionID)
-                } catch {
-                    if let registeredMonitor { try? scheduleController.stopMonitoring(registeredMonitor) }
-                    throw error
-                }
-                await synchronizeAndReconcile()
-                diagnostics.record("DailyAllowance.purchase.delivered", detail: "transaction=\(transactionID) minutes=\(grant.durationMinutes)")
-                return .allowanceUnlocked
-            }
-        } catch {
-            recordError("DailyAllowance.purchase.delivery.failed", error)
-            return nil
         }
     }
 
@@ -650,8 +599,13 @@ final class BearLockAppModel: ObservableObject {
             }
         }
 
-        if let allowanceError = error as? DailyAllowanceError, allowanceError == .monitoringUnavailable {
-            return L10n.string("Could not start the allowance. Try again.")
+        if let allowanceError = error as? DailyAllowanceError {
+            if allowanceError == .monitoringUnavailable {
+                return L10n.string("Could not start the allowance. Try again.")
+            }
+            if allowanceError == .subscriptionRequired {
+                return L10n.string("A subscription is required to use usage limits.")
+            }
         }
 
         if let wakeError = error as? WakeError {
@@ -662,10 +616,6 @@ final class BearLockAppModel: ObservableObject {
                 return L10n.string("30 minutes or less remain. Wait for the scheduled wake time.")
             case .noWakeRequest:
                 return L10n.string("The wake-up request is no longer active.")
-            case .purchaseAlreadyPending:
-                return L10n.string("A purchase is already being processed.")
-            case .invalidPurchaseIntent:
-                return L10n.string("The purchase request is no longer available.")
             }
         }
 

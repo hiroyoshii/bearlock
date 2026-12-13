@@ -1,7 +1,7 @@
 import Foundation
 
 public struct MonitoringSchedule: Equatable, Sendable {
-    public static let maximumOwnedStoreCount = 48
+    public static let maximumActivityCount = 20
     public var name: String
     public var start: DateComponents
     public var end: DateComponents
@@ -34,10 +34,19 @@ public struct MonitoringSchedule: Equatable, Sendable {
     }
 
     public static func desired(for state: LockState, at now: Date) -> [Self] {
-        let daily = state.dailyAllowance.requiresBoundaryMonitoring(at: now)
-            ? [dailyAllowanceBoundary(calendar: .current)] : []
-        let grant = state.dailyAllowance.grant.flatMap { $0.expiresAt > now ? allowanceExpiry(for: $0, calendar: .current) : nil }
-        return desired(for: state.rules, at: now) + daily + [grant].compactMap { $0 } + state.wakeState.requests.compactMap { request in
+        var daily: [Self] = []
+        if state.dailyAllowance.requiresBoundaryMonitoring(at: now),
+           let expiration = state.dailyAllowance.subscriptionExpiresAt {
+            // Give each renewal its own name so synchronization replaces the old monitor.
+            let expirySecond = Int(expiration.timeIntervalSince1970.rounded(.up))
+            let expiryMonitor = oneShotCallback(named: "\(subscriptionExpiryPrefix)\(expirySecond)",
+                at: Date(timeIntervalSince1970: TimeInterval(expirySecond)), calendar: .current)
+            daily = [dailyAllowanceBoundary(calendar: state.dailyAllowance.dayCalendar()), expiryMonitor]
+            if let grant = state.dailyAllowance.activeGrant(at: now) {
+                daily.append(allowanceExpiry(for: grant))
+            }
+        }
+        return desired(for: state.rules, at: now) + daily + state.wakeState.requests.compactMap { request in
             guard request.wakesAt > now,
                   let rule = state.rules.first(where: { $0.id == request.ruleID }),
                   let interval = rule.nextInterval(after: request.occurrenceStartedAt),
@@ -54,13 +63,20 @@ public struct MonitoringSchedule: Equatable, Sendable {
         }
     }
 
+    public static let subscriptionExpiryPrefix = "bearlock.daily.subscription."
+
     public static func allowanceExpiry(for grant: DailyAllowanceGrant, calendar: Calendar = .current) -> Self {
-        var start = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: grant.expiresAt)
-        let endDate = grant.expiresAt.addingTimeInterval(15 * 60)
+        oneShotCallback(named: grant.monitoringName, at: grant.expiresAt, calendar: calendar)
+    }
+
+    private static func oneShotCallback(named name: String, at date: Date, calendar: Calendar) -> Self {
+        let startDate = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.up))
+        var start = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: startDate)
+        let endDate = startDate.addingTimeInterval(15 * 60)
         var end = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: endDate)
         start.timeZone = calendar.timeZone
         end.timeZone = calendar.timeZone
-        return Self(name: grant.monitoringName, start: start, end: end, repeats: false)
+        return Self(name: name, start: start, end: end, repeats: false)
     }
 
     public static func dailyAllowanceBoundary(calendar: Calendar = .current) -> Self {
@@ -70,14 +86,16 @@ public struct MonitoringSchedule: Equatable, Sendable {
         return Self(name: "bearlock.daily.boundary", start: start, end: end, repeats: true)
     }
 
-    public static func validateCapacity(for rules: [LockRule], at now: Date) throws {
-        guard desired(for: rules, at: now).count <= maximumOwnedStoreCount else {
-            throw LockValidationError.monitoringCapacityExceeded
-        }
+    static func requiredActivityCount(for state: LockState, at now: Date) -> Int {
+        let nonDaily = desired(for: state, at: now).filter { !$0.name.hasPrefix("bearlock.daily.") }
+        // Reserve the boundary, subscription expiry and a timed unlock for enabled policies.
+        // A subscription renewal must be able to restore monitoring without changing other rules.
+        return nonDaily.count + (state.dailyAllowance.hasEnabledPolicy(at: now) ? 3 : 0)
     }
 
-    public static func validateCapacity(for state: LockState, at now: Date) throws {
-        guard desired(for: state, at: now).count <= maximumOwnedStoreCount else {
+    static func validateCapacity(for state: LockState, at now: Date, previousCount: Int = 0) throws {
+        let count = requiredActivityCount(for: state, at: now)
+        guard count <= maximumActivityCount || count < previousCount else {
             throw LockValidationError.monitoringCapacityExceeded
         }
     }

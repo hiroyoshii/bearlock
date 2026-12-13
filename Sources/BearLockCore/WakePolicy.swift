@@ -4,10 +4,6 @@ public enum WakePolicy {
     public static let freeDelay: TimeInterval = 30 * 60
 }
 
-public enum WakeProduct {
-    public static let honeyID = "com.hiyozoo.bearlock.honey"
-}
-
 public struct WakeRequest: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var ruleID: UUID
@@ -34,24 +30,11 @@ public struct WakeRequest: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct WakePurchaseIntent: Codable, Equatable, Sendable {
-    public var dailyAllowanceDurationMinutes: Int?
-
-    public init(dailyAllowanceDurationMinutes: Int) {
-        self.dailyAllowanceDurationMinutes = dailyAllowanceDurationMinutes
-    }
-}
-
 public struct WakeState: Codable, Equatable, Sendable {
     public var requests: [WakeRequest]
-    public var pendingPurchase: WakePurchaseIntent?
 
-    public init(
-        requests: [WakeRequest] = [],
-        pendingPurchase: WakePurchaseIntent? = nil
-    ) {
+    public init(requests: [WakeRequest] = []) {
         self.requests = requests
-        self.pendingPurchase = pendingPurchase
     }
 
     public func request(for lock: ActiveLock) -> WakeRequest? {
@@ -71,18 +54,4 @@ public enum WakeError: Error, Equatable, Sendable {
     case activeLockNotFound
     case freeWakeUnavailable
     case noWakeRequest
-    case purchaseAlreadyPending
-    case invalidPurchaseIntent
-}
-
-public enum WakePurchaseDelivery: Equatable, Sendable {
-    case allowanceUnlocked
-    case deferred
-    case alreadyHandled
-}
-
-public enum DailyAllowancePurchasePreparation: Equatable, Sendable {
-    case grant(DailyAllowanceGrant)
-    case deferred
-    case alreadyHandled
 }

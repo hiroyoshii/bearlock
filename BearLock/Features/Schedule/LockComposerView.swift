@@ -78,12 +78,14 @@ struct LockComposerView: View {
                 case .always:
                     if model.lockState.dailyAllowance.isConfigured {
                         alwaysConfigured
-                    } else {
+                    } else if hasUsageLimitsSubscription {
                         alwaysCreationSettings
+                    } else {
+                        UsageLimitsSubscriptionView()
                     }
                 }
             }
-            if mode == .always && !model.lockState.dailyAllowance.isConfigured {
+            if mode == .always && !model.lockState.dailyAllowance.isConfigured && hasUsageLimitsSubscription {
                 Button {
                     Task { await saveAlwaysPolicy() }
                 } label: {
@@ -221,6 +223,7 @@ struct LockComposerView: View {
     }
 
     private var primaryButtonTitle: String { mode == .now ? "Start Lock" : "Schedule Lock" }
+    private var hasUsageLimitsSubscription: Bool { model.lockState.dailyAllowance.hasSubscription(at: Date()) }
     private var canSaveAlways: Bool { model.authorizationStatus == .approved && model.lockState.selectedTarget?.tokenData != nil }
     private var canSubmit: Bool {
         guard model.authorizationStatus == .approved, model.lockState.selectedTarget != nil else { return false }

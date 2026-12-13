@@ -14,7 +14,7 @@ struct BearLockApp: App {
     @StateObject private var model = BearLockAppModel.live()
 
     @StateObject private var supportStore = SupportStore()
-    @StateObject private var wakePurchaseStore = WakePurchaseStore()
+    @StateObject private var usageLimitsSubscription = UsageLimitsSubscriptionStore()
 
     var body: some Scene {
         WindowGroup {
@@ -30,7 +30,7 @@ struct BearLockApp: App {
                 #endif
             }
             .environmentObject(supportStore)
-            .environmentObject(wakePurchaseStore)
+            .environmentObject(usageLimitsSubscription)
             .tint(AppTheme.navy)
         }
     }
@@ -38,16 +38,5 @@ struct BearLockApp: App {
     private var rootContent: some View {
         RootView()
             .environmentObject(model)
-            .task {
-                wakePurchaseStore.start(
-                    deliver: { transactionID, productID in
-                        await model.deliverWakePurchase(transactionID: transactionID, productID: productID)
-                    },
-                    abandon: {
-                        await model.abandonWakePurchase()
-                    }
-                )
-                await wakePurchaseStore.loadProduct()
-            }
     }
 }

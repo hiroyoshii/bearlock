@@ -19,6 +19,7 @@ public extension LockState {
     func dailyAllowanceAccessState(at date: Date) -> DailyAllowanceAccessState {
         let policy = dailyAllowance.policy(at: date)
         guard dailyAllowance.isConfigured else { return .notConfigured }
+        guard dailyAllowance.hasSubscription(at: date) else { return .subscriptionRequired }
         guard policy.isEnabled else { return .disabled }
         if activeNormalLockBlockingDailyAllowance(at: date) != nil { return .blockedByNormalLock }
         if let grant = dailyAllowance.activeGrant(at: date) { return .temporarilyUnlocked(grant) }

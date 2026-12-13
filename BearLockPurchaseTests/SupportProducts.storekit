@@ -48,26 +48,6 @@
       "type": "Consumable"
     },
     {
-      "displayPrice": "500",
-      "familyShareable": false,
-      "internalID": "1005",
-      "localizations": [
-        {
-          "description": "Enjoy a honey-eating bear and a timed unlock",
-          "displayName": "Honey time",
-          "locale": "en_US"
-        },
-        {
-          "description": "クマのおやつ姿と、指定時間の一時解除を楽しめます",
-          "displayName": "はちみつタイム",
-          "locale": "ja"
-        }
-      ],
-      "productID": "com.hiyozoo.bearlock.honey",
-      "referenceName": "Honey Time",
-      "type": "Consumable"
-    },
-    {
       "displayPrice": "100",
       "familyShareable": false,
       "internalID": "2001",
@@ -90,7 +70,41 @@
     "_locale": "en_US",
     "_storefront": "JPN"
   },
-  "subscriptionGroups": [],
+  "subscriptionGroups": [
+    {
+      "id": "3000",
+      "localizations": [],
+      "name": "Usage Limits",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "100",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "3001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Daily app limits with temporary unlocks",
+              "displayName": "Usage Limits",
+              "locale": "en_US"
+            },
+            {
+              "description": "毎日の使用制限と解除枠",
+              "displayName": "使用制限",
+              "locale": "ja"
+            }
+          ],
+          "productID": "com.hiyozoo.bearlock.usage-limits.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Usage Limits Monthly",
+          "subscriptionGroupID": "3000",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
   "version": {
     "major": 3,
     "minor": 0

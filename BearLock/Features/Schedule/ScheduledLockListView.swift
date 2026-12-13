@@ -1,5 +1,4 @@
 import BearLockCore
-import StoreKit
 import SwiftUI
 
 struct ScheduledLockListView: View {
@@ -131,17 +130,18 @@ struct ScheduledLockListView: View {
 
 private struct DailyAllowanceLockRow: View {
     @EnvironmentObject private var model: BearLockAppModel
-    @EnvironmentObject private var wakePurchaseStore: WakePurchaseStore
-    @Environment(\.purchase) private var purchase
     @State private var isEditing = false
-    @State private var showsPaidUnlockSheet = false
     let now: Date
 
     var body: some View {
         let state = model.lockState.dailyAllowanceAccessState(at: now)
         let policy = model.lockState.dailyAllowance.policy(at: now)
         VStack(alignment: .leading, spacing: 10) {
-            if isEditing {
+            if state == .subscriptionRequired {
+                Text("Always Lock").font(.headline.bold()).foregroundStyle(AppTheme.navy)
+                    .accessibilityIdentifier("always-lock-row")
+                UsageLimitsSubscriptionView()
+            } else if isEditing {
                 DailyAllowanceEditorView(
                     policy: model.lockState.dailyAllowance.policyForEditing(at: now),
                     currentEnabled: policy.isEnabled,
@@ -175,33 +175,20 @@ private struct DailyAllowanceLockRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(AppTheme.snow, in: RoundedRectangle(cornerRadius: 8))
-        .sheet(isPresented: $showsPaidUnlockSheet) {
-            PaidDailyAllowanceUnlockSheet(
-                price: wakePurchaseStore.dailyAllowanceDisplayPrice,
-                onPurchase: { minutes in
-                    guard await model.beginDailyAllowancePurchase(minutes: minutes) else { return }
-                    await wakePurchaseStore.purchaseDailyAllowanceUnlock { product in
-                        try await purchase(product)
-                    }
-                }
-            )
-            .environmentObject(model)
-        }
+
     }
 
     @ViewBuilder
     private func stateActions(_ state: DailyAllowanceAccessState) -> some View {
         switch state {
             case let .temporarilyUnlocked(grant):
-                if grant.isPurchased {
-                    Image("BearVisualForcedAwake")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: 220)
-                        .accessibilityLabel("Bear eating honey")
-                        .accessibilityIdentifier("paid-honey-bear")
-                }
-                Text(grant.isPurchased ? "Purchased temporary unlock" : "Temporarily unlocked")
+                Image("BearVisualForcedAwake")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 220)
+                    .accessibilityLabel("Bear eating honey")
+                    .accessibilityIdentifier("temporary-unlock-honey-bear")
+                Text("Temporarily unlocked")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.steel)
                 Text(L10n.format("Relocks at %@", dailyAllowanceExpiryDisplay(grant.expiresAt)))
                     .font(.caption).foregroundStyle(AppTheme.steel)
@@ -217,7 +204,6 @@ private struct DailyAllowanceLockRow: View {
                 }
                 Text("End early to return each full unused minute.")
                     .font(.caption).foregroundStyle(AppTheme.steel)
-                paidUnlockAction
             case .blockedByNormalLock:
                 if let grant = model.activeDailyAllowanceGrant {
                     Text("Regular lock prevents access to these targets.")
@@ -231,29 +217,24 @@ private struct DailyAllowanceLockRow: View {
                         .font(.caption).foregroundStyle(AppTheme.steel)
                 }
             case .exhausted:
-                Text("Resets tomorrow at 12:00 AM").font(.caption).foregroundStyle(AppTheme.steel)
-                paidUnlockAction
+                resetTime
             case .dayBoundaryTooClose:
                 Text("Unlock requests are closed for today.").font(.caption).foregroundStyle(AppTheme.steel)
-                Text("Resets at 12:00 AM").font(.caption).foregroundStyle(AppTheme.steel)
+                resetTime
             case .disabled:
                 Text("Stopped")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.steel)
-            case .notConfigured:
+            case .notConfigured, .subscriptionRequired:
                 EmptyView()
         }
     }
 
     @ViewBuilder
-    private var paidUnlockAction: some View {
-        Button {
-            showsPaidUnlockSheet = true
-        } label: {
-            Label("Choose unlock time", systemImage: "creditcard")
+    private var resetTime: some View {
+        if let boundary = model.lockState.dailyAllowance.nextDayBoundary(at: now) {
+            Text(L10n.format("Resets at %@", dailyAllowanceExpiryDisplay(boundary)))
+                .font(.caption).foregroundStyle(AppTheme.steel)
         }
-        .buttonStyle(.bordered)
-        .disabled(!wakePurchaseStore.isDailyAllowancePurchaseAvailable || wakePurchaseStore.isPurchasing || model.isUpdatingLock)
-        .accessibilityIdentifier("daily-allowance-paid-unlock-button")
     }
 
     @ViewBuilder
@@ -275,89 +256,10 @@ private struct DailyAllowanceLockRow: View {
         case .exhausted, .dayBoundaryTooClose, .available: return L10n.string("Locked")
         case .disabled: return L10n.string("Stopped")
         case .notConfigured: return L10n.string("Not configured")
+        case .subscriptionRequired: return L10n.string("Subscription required")
         }
     }
 }
-
-private struct PaidDailyAllowanceUnlockSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var model: BearLockAppModel
-    @State private var durationMinutes = 30.0
-
-    let price: String?
-    let onPurchase: (Int) async -> Void
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    DurationPickerControl(
-                        minutes: $durationMinutes,
-                        minimumMinutes: 15,
-                        maximumMinutes: 1_440,
-                        stepMinutes: 15,
-                        title: "Unlock duration",
-                        minimumDurationHint: "15 minutes to 24 hours in 15-minute steps.",
-                        showsPresetButtons: false
-                    )
-                    let expiry = Date().addingTimeInterval(TimeInterval(Int(durationMinutes) * 60))
-                    Text(L10n.format("Relocks at %@", dailyAllowanceExpiryDisplay(expiry)))
-                        .font(.caption).foregroundStyle(AppTheme.steel)
-                }
-                Section {
-                    Text("This purchase does not use today's allowance. Bear Lock returns when the selected time ends.")
-                        .font(.footnote).foregroundStyle(AppTheme.steel)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    Task {
-                        await onPurchase(Int(durationMinutes))
-                        dismiss()
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("🍯")
-                            .font(.system(size: 24))
-                            .accessibilityHidden(true)
-                        Text(price.map { L10n.format("Purchase timed unlock (%@)", $0) } ?? L10n.string("Purchase timed unlock"))
-                            .font(.headline)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTheme.navy)
-                .disabled(price == nil || model.isUpdatingLock)
-                .accessibilityIdentifier("paid-daily-unlock-confirm")
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(.regularMaterial)
-            }
-            .navigationTitle("Time-limited unlock")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.height(500), .large])
-    }
-}
-
-#if DEBUG
-struct PaidUnlockReviewScreenshot: View {
-    @EnvironmentObject private var model: BearLockAppModel
-
-    var body: some View {
-        ScheduledLockListView()
-            .sheet(isPresented: .constant(true)) {
-                PaidDailyAllowanceUnlockSheet(price: "¥500", onPurchase: { _ in })
-                    .environmentObject(model)
-            }
-    }
-}
-#endif
 
 private func dailyAllowanceExpiryDisplay(_ date: Date) -> String {
     if Calendar.current.isDateInToday(date) {

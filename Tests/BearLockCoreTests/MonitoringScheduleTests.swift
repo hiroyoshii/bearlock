@@ -88,9 +88,9 @@ final class MonitoringScheduleTests: XCTestCase {
         }
     }
 
-    func testCapacityLeavesTwoManagedSettingsStoresReserved() throws {
+    func testCapacityCountsDailyMonitorsAndAllowsReducingAnExistingOverage() throws {
         let targetID = UUID()
-        let rules = (0..<MonitoringSchedule.maximumOwnedStoreCount + 1).map { offset in
+        let rules = (0..<21).map { offset in
             LockRule(
                 kind: .fixedDateTime,
                 startsAt: now.addingTimeInterval(Double(offset + 1) * 10_000),
@@ -99,13 +99,22 @@ final class MonitoringScheduleTests: XCTestCase {
             )
         }
 
-        XCTAssertNoThrow(try MonitoringSchedule.validateCapacity(
-            for: Array(rules.prefix(MonitoringSchedule.maximumOwnedStoreCount)),
-            at: now
-        ))
-        XCTAssertThrowsError(try MonitoringSchedule.validateCapacity(for: rules, at: now)) { error in
+        var state = LockState(rules: Array(rules.prefix(20)))
+        XCTAssertNoThrow(try MonitoringSchedule.validateCapacity(for: state, at: now))
+        state.rules = rules
+        XCTAssertThrowsError(try MonitoringSchedule.validateCapacity(for: state, at: now)) { error in
             XCTAssertEqual(error as? LockValidationError, .monitoringCapacityExceeded)
         }
+
+        state.dailyAllowance.currentPolicy = DailyAllowancePolicy(isEnabled: true,
+            targetSelection: LockTargetSelectionRef(id: targetID, tokenData: Data([1])))
+        // An expired subscription still needs room to resume without displacing existing monitors.
+        let overCapacityCount = MonitoringSchedule.requiredActivityCount(for: state, at: now)
+        state.rules.removeLast()
+        XCTAssertThrowsError(try MonitoringSchedule.validateCapacity(for: state, at: now))
+        XCTAssertNoThrow(try MonitoringSchedule.validateCapacity(for: state, at: now, previousCount: overCapacityCount))
+        state.rules = Array(rules.prefix(17))
+        XCTAssertNoThrow(try MonitoringSchedule.validateCapacity(for: state, at: now))
     }
 
     private func descriptor(_ name: String) -> MonitoringSchedule {

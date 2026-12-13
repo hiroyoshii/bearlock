@@ -204,50 +204,34 @@ final class SelectionControlsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Temporarily unlocked"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["daily-allowance-balance"].label.contains("55 min remaining"))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Relocks at")).firstMatch.exists)
-        app.buttons["End temporary unlock"].tap()
+        let endUnlock = app.buttons["End temporary unlock"]
+        scrollToButton(endUnlock, in: app)
+        endUnlock.tap()
         let returnedBalance = app.staticTexts["daily-allowance-balance"]
         XCTAssertTrue(returnedBalance.waitForExistence(timeout: 5))
         XCTAssertNotEqual(returnedBalance.label, "55 min remaining")
         captureScreenshot(named: "always-early-end-return")
     }
 
-    func testHoneyBearAppearsOnlyDuringPurchasedTemporaryUnlock() throws {
-        for (screen, hasHoneyBear) in [("allowancePaidTemporary", true), ("allowanceTemporary", false), ("allowanceLocked", false)] {
+    func testHoneyBearAppearsDuringTemporaryUnlock() throws {
+        for (screen, hasHoneyBear) in [("allowanceTemporary", true), ("allowanceLocked", false)] {
             let app = XCUIApplication()
             app.launchArguments = ["--ui-testing", "--reset-ui-testing-state", "--screenshot", screen, "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
             app.launch()
             XCTAssertTrue(app.staticTexts["always-lock-row"].waitForExistence(timeout: 10))
-            XCTAssertEqual(app.images["paid-honey-bear"].exists, hasHoneyBear)
+            XCTAssertEqual(app.images["temporary-unlock-honey-bear"].exists, hasHoneyBear)
             captureScreenshot(named: "honey-bear-\(screen)")
             app.terminate()
         }
     }
 
-    func testPaidTimedUnlockUsesSeparateDurationSheet() throws {
-        let app = launchApprovedSeededApp(extraArguments: ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"])
-        app.segmentedControls["lock-composer-mode-picker"].buttons.element(boundBy: 3).tap()
-        app.buttons["lock-composer-primary-button"].tap()
-
-        let paidUnlock = app.buttons["daily-allowance-paid-unlock-button"]
-        XCTAssertTrue(paidUnlock.waitForExistence(timeout: 10))
-        scrollToButton(paidUnlock, in: app)
-        XCTAssertEqual(paidUnlock.label, "時間を指定して解除")
-        captureScreenshot(named: "always-paid-unlock-entry-ja")
-        paidUnlock.tap()
-
-        XCTAssertTrue(app.navigationBars["時間指定で解除"].waitForExistence(timeout: 5))
-        let durationSlider = app.sliders["duration-slider"]
-        XCTAssertTrue(durationSlider.waitForExistence(timeout: 5))
-        XCTAssertEqual(durationSlider.value as? String, "30分")
-        XCTAssertFalse(app.buttons["duration-preset-15"].exists)
-        XCTAssertTrue(app.staticTexts["購入による解除は今日の解除枠を消費せず、指定時刻に使用制限へ戻ります。"].exists)
-        let purchase = app.buttons["paid-daily-unlock-confirm"]
-        XCTAssertTrue(purchase.isEnabled)
-        XCTAssertTrue(purchase.label.contains("¥500"))
-        XCTAssertTrue(purchase.isHittable, "Purchase must be visible without scrolling the sheet")
-        XCTAssertTrue(app.frame.contains(purchase.frame))
-        XCTAssertFalse(app.descendants(matching: .any)["paid-daily-unlock-price"].exists)
-        captureScreenshot(named: "always-paid-unlock-duration-ja")
+    func testUsageLimitsRequiresSubscriptionBeforeSetup() throws {
+        let app = launchApprovedSeededApp(extraArguments: ["--ui-testing-unsubscribed", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
+        selectComposerMode("Usage Limits", in: app)
+        XCTAssertTrue(app.buttons["Restore purchases"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Start Usage Limits"].exists)
+        selectComposerMode("Now", in: app)
+        XCTAssertTrue(app.buttons["Start Lock"].exists)
     }
 
     func testAlwaysLockEditSchedulesChangesAndStopForTomorrow() throws {

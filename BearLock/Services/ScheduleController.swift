@@ -19,16 +19,20 @@ struct DeviceActivityScheduleController: ScheduleControlling, @unchecked Sendabl
                 end: schedule.intervalEnd, repeats: schedule.repeats)
         }
         try MonitoringSchedule.synchronize(desired: MonitoringSchedule.desired(for: state, at: now), existing: existing,
-            start: { _ = try register($0) }, stop: stopAndClear)
+            start: startMonitoring, stop: stopAndClear)
     }
 
     func register(_ schedule: MonitoringSchedule) throws -> Bool {
         if center.activities.contains(DeviceActivityName(schedule.name)) { return false }
+        try startMonitoring(schedule)
+        return true
+    }
+
+    private func startMonitoring(_ schedule: MonitoringSchedule) throws {
         DiagnosticsLogger.shared.record("Schedule.register.begin", detail: schedule.name)
         try center.startMonitoring(DeviceActivityName(schedule.name), during: DeviceActivitySchedule(
             intervalStart: schedule.start, intervalEnd: schedule.end, repeats: schedule.repeats))
         DiagnosticsLogger.shared.record("Schedule.register.returned", detail: schedule.name)
-        return true
     }
 
     func stopMonitoring(_ name: String) throws {

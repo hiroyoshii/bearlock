@@ -13,9 +13,7 @@ enum ScreenshotScreen: String, CaseIterable {
     case composeAlways
     case allowanceTargetSelection
     case allowanceLocked
-    case paidUnlockReview
     case allowanceTemporary
-    case allowancePaidTemporary
     case allowanceReturned
     case allowanceExhausted
     case allowanceNextDay
@@ -107,16 +105,10 @@ struct ScreenshotHostView: View {
             HomeView(initialComposerMode: .always, onWake: { _ in })
         case .allowanceTargetSelection:
             HomeView(initialComposerMode: .always, onWake: { _ in })
-        case .allowanceLocked, .paidUnlockReview, .allowanceTemporary, .allowancePaidTemporary, .allowanceReturned, .allowanceExhausted, .allowanceNextDay, .allowancePending, .allowanceStopped:
+        case .allowanceLocked, .allowanceTemporary, .allowanceReturned, .allowanceExhausted, .allowanceNextDay, .allowancePending, .allowanceStopped:
             ScrollView {
-                Group {
-                    if screen == .paidUnlockReview {
-                        PaidUnlockReviewScreenshot()
-                    } else {
-                        ScheduledLockListView()
-                    }
-                }
-                .padding(20)
+                ScheduledLockListView()
+                    .padding(20)
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -300,7 +292,8 @@ private enum ScreenshotFixtures {
             pendingPolicy: pendingPolicy,
             usageDayStart: usageDayStart,
             consumedMinutes: consumedMinutes,
-            grant: grant
+            grant: grant,
+            subscriptionExpiresAt: Date().addingTimeInterval(86_400)
         )
         return state
     }
@@ -337,7 +330,7 @@ private struct StaticLockRepository: LockRepository {
 
 private extension BearLockAppModel {
     static func screenshot(for screen: ScreenshotScreen) -> BearLockAppModel {
-        let state: LockState
+        var state: LockState
         let status: AuthorizationState
 
         switch screen {
@@ -350,13 +343,13 @@ private extension BearLockAppModel {
         case .activeLock, .wakeOptions:
             state = ScreenshotFixtures.activeState
             status = .approved
-        case .allowanceLocked, .paidUnlockReview:
+        case .allowanceLocked:
             let now = Date()
             state = ScreenshotFixtures.allowanceState(consumedMinutes: 20, usageDayStart: Calendar.current.startOfDay(for: now))
             status = .approved
-        case .allowanceTemporary, .allowancePaidTemporary:
+        case .allowanceTemporary:
             let now = Date()
-            let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 5, expiresAt: now.addingTimeInterval(4 * 60), purchaseTransactionID: screen == .allowancePaidTemporary ? 1 : nil)
+            let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 5, expiresAt: now.addingTimeInterval(4 * 60))
             state = ScreenshotFixtures.allowanceState(consumedMinutes: 5, usageDayStart: Calendar.current.startOfDay(for: now), grant: grant)
             status = .approved
         case .allowanceReturned:
@@ -395,8 +388,10 @@ private extension BearLockAppModel {
             status = .approved
         }
 
+        if screen == .composeAlways || screen == .allowanceTargetSelection {
+            state.dailyAllowance.subscriptionExpiresAt = Date().addingTimeInterval(86_400)
+        }
         let lockStore = LockStore(repository: StaticLockRepository(state: state))
-
         return BearLockAppModel(
             authorizationService: PreviewAuthorizationService(status: status),
             targetSelectionCodec: PreviewTargetSelectionCodec(usesSummaryFixtures: true),

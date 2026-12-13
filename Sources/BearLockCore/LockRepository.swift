@@ -116,12 +116,13 @@ public actor LockStore {
             throw DailyAllowanceError.blockedByNormalLock
         }
         let grant = try candidate.dailyAllowance.beginGrant(minutes: minutes, at: preparedAt, calendar: calendar)
+        try MonitoringSchedule.validateCapacity(for: candidate, at: preparedAt)
         return (candidate, grant, preparedAt)
     }
 
     public func beginDailyAllowanceGrant(_ grant: DailyAllowanceGrant, preparedAt: Date, at now: Date = Date(), calendar: Calendar = .current) throws {
         try update { state in
-            guard grant.expiresAt > now else { throw DailyAllowanceError.invalidGrant }
+            guard state.dailyAllowance.hasSubscription(at: now), grant.expiresAt > now else { throw DailyAllowanceError.invalidGrant }
             guard state.activeNormalLockBlockingDailyAllowance(at: now) == nil else {
                 throw DailyAllowanceError.blockedByNormalLock
             }
@@ -132,86 +133,26 @@ public actor LockStore {
                 calendar: calendar
             )
             guard committed == grant else { throw DailyAllowanceError.invalidGrant }
+            try MonitoringSchedule.validateCapacity(for: state, at: now)
         }
     }
 
-    public func beginDailyAllowancePurchase(minutes: Int, at now: Date = Date(), calendar: Calendar = .current) throws {
+    public func setDailyAllowanceSubscriptionExpiry(_ expiry: Date?, calendar: Calendar = .current) throws {
         try update { state in
-            guard state.wakeState.pendingPurchase?.dailyAllowanceDurationMinutes == nil else { throw WakeError.purchaseAlreadyPending }
-            guard state.activeNormalLockBlockingDailyAllowance(at: now) == nil else {
-                throw DailyAllowanceError.blockedByNormalLock
+            state.dailyAllowance.subscriptionExpiresAt = expiry
+            if state.dailyAllowance.isConfigured {
+                state.dailyAllowance.saveDayTimeZoneIfNeeded(from: calendar)
             }
-            var candidateAllowance = state.dailyAllowance
-            _ = try candidateAllowance.beginPaidGrant(minutes: minutes, transactionID: 0, at: now, calendar: calendar)
-            state.wakeState.pendingPurchase = WakePurchaseIntent(
-                dailyAllowanceDurationMinutes: minutes
-            )
-        }
-    }
-
-    public func prepareDailyAllowancePurchaseDelivery(
-        transactionID: UInt64,
-        at now: Date = Date(),
-        calendar: Calendar = .current
-    ) throws -> DailyAllowancePurchasePreparation {
-        let state = try repository.load()
-        if state.dailyAllowance.lastPaidPurchaseTransactionID == transactionID {
-            return .alreadyHandled
-        }
-        guard let intent = state.wakeState.pendingPurchase,
-              let minutes = intent.dailyAllowanceDurationMinutes
-        else { throw WakeError.invalidPurchaseIntent }
-        guard state.activeNormalLockBlockingDailyAllowance(at: now) == nil,
-              state.dailyAllowance.activeGrant(at: now) == nil
-        else { return .deferred }
-        var allowance = state.dailyAllowance
-        do {
-            return .grant(try allowance.beginPaidGrant(
-                minutes: minutes,
-                transactionID: transactionID,
-                at: now,
-                calendar: calendar
-            ))
-        } catch {
-            return .deferred
-        }
-    }
-
-    @discardableResult
-    public func commitDailyAllowancePurchase(
-        _ grant: DailyAllowanceGrant,
-        transactionID: UInt64,
-        at now: Date = Date(),
-        calendar: Calendar = .current
-    ) throws -> Bool {
-        try update { state in
-            if state.dailyAllowance.lastPaidPurchaseTransactionID == transactionID {
-                return false
-            }
-            guard let intent = state.wakeState.pendingPurchase,
-                  intent.dailyAllowanceDurationMinutes == grant.durationMinutes,
-                  grant.purchaseTransactionID == transactionID,
-                  grant.expiresAt > now,
-                  state.activeNormalLockBlockingDailyAllowance(at: now) == nil,
-                  state.dailyAllowance.activeGrant(at: now) == nil
-            else { throw WakeError.invalidPurchaseIntent }
-            let grantStart = grant.expiresAt.addingTimeInterval(-TimeInterval(grant.durationMinutes) * 60)
-            let committed = try state.dailyAllowance.beginPaidGrant(
-                minutes: grant.durationMinutes,
-                id: grant.id,
-                transactionID: transactionID,
-                at: grantStart,
-                calendar: calendar
-            )
-            guard committed == grant else { throw DailyAllowanceError.invalidGrant }
-            state.wakeState.pendingPurchase = nil
-            return true
         }
     }
 
     public func configureDailyAllowance(_ policy: DailyAllowancePolicy, at now: Date = Date(), calendar: Calendar = .current) throws {
         try update { state in
+            let hadEnabledPolicy = state.dailyAllowance.hasEnabledPolicy(at: now)
             try state.dailyAllowance.configure(policy, at: now, calendar: calendar)
+            if !hadEnabledPolicy, policy.isEnabled {
+                try MonitoringSchedule.validateCapacity(for: state, at: now)
+            }
         }
     }
 
@@ -334,6 +275,7 @@ public actor LockStore {
             }
             let original = state.rules[index]
             let now = now ?? Date()
+            let previousCount = MonitoringSchedule.requiredActivityCount(for: state, at: now)
             try state.validateEditable(original, at: now)
             let planner = LockPlanner()
             state.rules[index] = try original.kind == .recurring
@@ -341,7 +283,7 @@ public actor LockStore {
                     existingState: state, enabled: replacement.status == .scheduled)
                 : planner.validateScheduledReplacement(replacement, replacing: original, now: now,
                     existingState: state)
-            try MonitoringSchedule.validateCapacity(for: state, at: now)
+            try MonitoringSchedule.validateCapacity(for: state, at: now, previousCount: previousCount)
         }
     }
 
@@ -400,6 +342,7 @@ public actor LockStore {
                 wakesAt: now.addingTimeInterval(WakePolicy.freeDelay)
             )
             state.wakeState.requests.append(request)
+            try MonitoringSchedule.validateCapacity(for: state, at: now)
             return request
         }
     }
@@ -414,12 +357,6 @@ public actor LockStore {
             guard let rule = state.rules.first(where: { $0.id == lock.id }),
                   !LockPlanner().overlaps(rule: rule, existingState: state, now: now)
             else { throw LockValidationError.overlappingLock }
-        }
-    }
-
-    public func abandonWakePurchase() throws {
-        try update { state in
-            state.wakeState.pendingPurchase = nil
         }
     }
 

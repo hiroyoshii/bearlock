@@ -11,7 +11,7 @@ final class BearLockAppModelTests: XCTestCase {
         h.repository.state.targetSelections = [target]
         h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
             isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-        ))
+        ), subscriptionExpiresAt: .distantFuture)
         await h.model.refresh()
         var stoppedPolicy = h.repository.state.dailyAllowance.currentPolicy
         stoppedPolicy.isEnabled = false
@@ -33,7 +33,7 @@ final class BearLockAppModelTests: XCTestCase {
             h.repository.state.targetSelections = [target]
             h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
                 isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-            ))
+            ), subscriptionExpiresAt: .distantFuture)
             await h.model.refresh()
             let original = h.repository.state.dailyAllowance
             let shieldCalls = h.shield.calls
@@ -58,7 +58,7 @@ final class BearLockAppModelTests: XCTestCase {
         h.repository.state.targetSelections = [target]
         h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
             isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-        ))
+        ), subscriptionExpiresAt: .distantFuture)
         await h.model.refresh()
         let original = h.repository.state.dailyAllowance
         let shieldCalls = h.shield.calls
@@ -82,7 +82,7 @@ final class BearLockAppModelTests: XCTestCase {
         let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 10, expiresAt: now.addingTimeInterval(600))
         var allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
             isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-        ))
+        ), subscriptionExpiresAt: .distantFuture)
         allowance.usageDayStart = Calendar.current.startOfDay(for: now)
         allowance.consumedMinutes = 10
         allowance.grant = grant
@@ -99,100 +99,23 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertFalse(h.model.isUpdatingLock)
     }
 
-    func testPaidDailyUnlockRegistersExpiryAndLeavesDailyBalanceUntouched() async throws {
+    func testSubscriptionActivationAndExpiryReconcileExistingUsageLimits() async throws {
         let h = try Harness()
-        var target = h.target
-        target.tokenData = Data([1])
-        h.repository.state.targetSelections = [target]
-        h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-        ))
+        let target = LockTargetSelectionRef(displayName: "Tests", tokenData: Data([1]))
+        let policy = DailyAllowancePolicy(isEnabled: true, targetSelection: target)
+        h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: policy)
         await h.model.refresh()
-        let purchaseStarted = await h.model.beginDailyAllowancePurchase(minutes: 35)
-        XCTAssertTrue(purchaseStarted)
 
-        let delivery = await h.model.deliverWakePurchase(transactionID: 787, productID: WakeProduct.honeyID)
-
-        XCTAssertEqual(delivery, .allowanceUnlocked)
-        let grant = try XCTUnwrap(h.repository.state.dailyAllowance.grant)
-        XCTAssertEqual(grant.durationMinutes, 35)
-        XCTAssertEqual(grant.purchaseTransactionID, 787)
-        XCTAssertEqual(h.repository.state.dailyAllowance.consumedMinutes, 0)
-        XCTAssertEqual(h.model.dailyAllowanceRemainingMinutes, 60)
-        XCTAssertEqual(h.schedule.registeredNames, [grant.monitoringName])
-        XCTAssertFalse(h.model.isHandlingWake)
-    }
-
-    func testRetiredLockProductsCannotDeliverHoney() async throws {
-        let h = try Harness()
-        var target = h.target
-        target.tokenData = Data([1])
-        h.repository.state.targetSelections = [target]
-        h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-        ))
-        await h.model.refresh()
-        let purchaseStarted = await h.model.beginDailyAllowancePurchase(minutes: 35)
-        XCTAssertTrue(purchaseStarted)
-        let original = h.repository.state.dailyAllowance
-        let shieldCalls = h.shield.calls
-
-        for productID in ["com.hiyozoo.bearlock.wake.now", "com.hiyozoo.bearlock.daily.unlock.timed"] {
-            let delivery = await h.model.deliverWakePurchase(transactionID: 790, productID: productID)
-            XCTAssertNil(delivery)
-        }
-        XCTAssertEqual(h.repository.state.dailyAllowance, original)
-        XCTAssertEqual(h.shield.calls, shieldCalls)
-        XCTAssertEqual(try h.repository.load().wakeState.pendingPurchase?.dailyAllowanceDurationMinutes, 35)
-    }
-
-    func testPaidDailyUnlockRegistrationFailureDoesNotSaveOrOpenShield() async throws {
-        let h = try Harness()
-        var target = h.target
-        target.tokenData = Data([1])
-        h.repository.state.targetSelections = [target]
-        h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-        ))
-        await h.model.refresh()
-        let purchaseStarted = await h.model.beginDailyAllowancePurchase(minutes: 35)
-        XCTAssertTrue(purchaseStarted)
-        let originalAllowance = h.repository.state.dailyAllowance
-        let shieldCalls = h.shield.calls
-        h.schedule.fail = true
-
-        let delivery = await h.model.deliverWakePurchase(transactionID: 788, productID: WakeProduct.honeyID)
-
-        XCTAssertNil(delivery)
-        XCTAssertEqual(h.repository.state.dailyAllowance, originalAllowance)
-        XCTAssertNil(h.repository.state.dailyAllowance.grant)
-        XCTAssertEqual(h.shield.calls, shieldCalls)
-        XCTAssertFalse(h.model.isHandlingWake)
-    }
-
-    func testPaidDailyUnlockSaveFailureStopsOnlyItsNewMonitor() async throws {
-        let h = try Harness()
-        var target = h.target
-        target.tokenData = Data([1])
-        h.repository.state.targetSelections = [target]
-        h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-            isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-        ))
-        await h.model.refresh()
-        let purchaseStarted = await h.model.beginDailyAllowancePurchase(minutes: 35)
-        XCTAssertTrue(purchaseStarted)
-        let originalAllowance = h.repository.state.dailyAllowance
-        let shieldCalls = h.shield.calls
-        h.repository.failWrite = true
-
-        let delivery = await h.model.deliverWakePurchase(transactionID: 789, productID: WakeProduct.honeyID)
-
-        XCTAssertNil(delivery)
-        XCTAssertEqual(h.repository.state.dailyAllowance, originalAllowance)
-        XCTAssertEqual(h.schedule.registeredNames.count, 1)
-        XCTAssertEqual(h.schedule.stoppedNames, h.schedule.registeredNames)
-        XCTAssertEqual(h.shield.calls, shieldCalls)
-        XCTAssertFalse(h.model.isHandlingWake)
+        let rejected = await h.model.configureDailyAllowance(policy)
+        XCTAssertEqual(rejected, .rejected)
+        let expiry = Date().addingTimeInterval(3600)
+        let activated = await h.model.updateUsageLimitsSubscription(expiresAt: expiry)
+        XCTAssertTrue(activated)
+        XCTAssertNotNil(h.model.lockState.dailyAllowance.shieldTarget(at: Date()))
+        let ended = await h.model.updateUsageLimitsSubscription(expiresAt: nil)
+        XCTAssertTrue(ended)
+        XCTAssertNil(h.model.lockState.dailyAllowance.shieldTarget(at: Date()))
+        XCTAssertEqual(h.model.lockState.dailyAllowance.currentPolicy, policy)
     }
 
     func testHistoryChangesNeverReflectAndPreserveLocksSelectionAndMonitoringFailure() async throws {

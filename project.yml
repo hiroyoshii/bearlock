@@ -168,7 +168,7 @@ targets:
     sources:
       - BearLockPurchaseTests
       - BearLock/Features/Home/SupportStore.swift
-      - BearLock/Features/Home/WakePurchaseStore.swift
+      - BearLock/Features/Schedule/UsageLimitsSubscriptionStore.swift
       - BearLock/Services/DiagnosticsLogger.swift
       - BearLock/Services/Localization.swift
     dependencies:
