@@ -56,3 +56,18 @@ GitHub Actionsの `iOS Lock Lifecycle` に用意した検証（今回の実行�
 Shield ConfigurationはOSが構成を要求したときの入口であり、対象アプリを開くたびに必ず呼ばれるという前提を置かない。独立した常駐処理や時刻トリガーは追加していない。
 
 参考: [DeviceActivityの終了callback](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidend(for:))、[ShieldConfigurationDataSource](https://developer.apple.com/documentation/managedsettingsui/shieldconfigurationdatasource)、[ManagedSettingsのcategory policy比較](https://developer.apple.com/documentation/managedsettings/shieldsettings/activitycategorypolicy)。
+
+## 2026-12-14 ロック信頼性の実機確認
+
+ペアリング済みの iPhone 17（iOS 27.2.1）は開発者モードが無効で、作業環境にも有効なコード署名 ID がなかった。署名済み Release 相当のビルドは実機に導入できず、試行数は全ケースで0。実測の操作時刻、本体を開く前後の遮断状態、通知・再評価ログはいずれも未確認。
+
+| ケース | 確認する動作 | 結果 |
+|---|---|---|
+| 一時解除中に長時間スリープ | 12:00に5分解除、12:03に画面オフ、13:00に復帰し、本体を開く前に対象が再遮断されるか | 未確認 |
+| 一時解除の期限通過と復帰時刻の違い | 画面オンのまま12:05を通過、12:10復帰、翌日復帰を比較する | 未確認 |
+| 通常ロックの30分後の起床 | 通知時刻と実効終了を比較し、通常ロックの遮断が解除されるか | 未確認 |
+| 夏時間のある地域で15分の繰り返し | 移行日に実際の発生時間が短くなる予定の監視登録と遮断結果を記録する | 未確認 |
+
+各試行では、ビルド、操作時刻、期待状態、実際の遮断、本体を開いた後の状態を記録する。監視の開始・終了通知と再評価時刻をそれぞれ記録し、トークンや取引の原文は含めない。
+
+[Apple の通知条件](https://developer.apple.com/documentation/deviceactivity/deviceactivityschedule/nextinterval)では、監視区間中に端末が使われることが通知の条件になる。区間全体をスリープした場合の取り逃しは実機で未確認のため、現行の15分の監視窓を維持した。古い一時解除の通知を想定した自動テストでは、新しい解除の監視名が停止されず、新期限に日次 Shield が必要になることを確認した。

@@ -82,6 +82,33 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertEqual(allowance.consumedMinutes, 5)
     }
 
+    func testStaleExpiryCannotStopNewGrant() throws {
+        let start = date("2026-11-14T12:00:00Z")
+        var allowance = configuredAllowance(limit: 60, at: start)
+        let old = try allowance.beginGrant(minutes: 5, at: start, calendar: calendar)
+        let new = try allowance.beginGrant(minutes: 10, at: old.expiresAt, calendar: calendar)
+        let state = LockState(dailyAllowance: allowance)
+        let oldMonitor = MonitoringSchedule.allowanceExpiry(for: old, calendar: calendar)
+        let newMonitor = MonitoringSchedule.allowanceExpiry(for: new, calendar: calendar)
+
+        // Simulate end, delayed start and duplicate end for A against the snapshot containing B.
+        for offset in [90.0, 91, 92] {
+            let callbackTime = old.expiresAt.addingTimeInterval(offset)
+            XCTAssertFalse(new.needsExpiryMonitor(named: oldMonitor.name, at: callbackTime))
+            XCTAssertTrue(new.needsExpiryMonitor(named: newMonitor.name, at: callbackTime))
+            XCTAssertNil(try state.shieldSlotDecision(named: DailyAllowanceState.shieldStoreName, at: callbackTime))
+            var stopped: [String] = []
+            try MonitoringSchedule.synchronize(desired: MonitoringSchedule.desired(for: state, at: callbackTime),
+                existing: [oldMonitor, newMonitor], start: { _ in }, stop: { stopped.append($0) })
+            XCTAssertEqual(stopped, [oldMonitor.name])
+        }
+        let dailyStore = DailyAllowanceState.shieldStoreName
+        XCTAssertNil(try state.shieldSlotDecision(named: dailyStore, at: new.expiresAt.addingTimeInterval(-0.001)))
+        XCTAssertEqual(try state.shieldSlotDecision(named: dailyStore, at: new.expiresAt)?.selection,
+                       allowance.currentPolicy.targetSelection)
+        XCTAssertFalse(new.needsExpiryMonitor(named: newMonitor.name, at: new.expiresAt))
+    }
+
     func testUsageCounterRollsOverAtLocalDayBoundary() throws {
         let today = date("2026-11-14T12:00:00Z")
         var allowance = configuredAllowance(limit: 60, at: today)
