@@ -68,8 +68,8 @@ struct RecurringRuleEditorView: View {
                                 Text("No upcoming hibernation")
                             }
                         }
-                        if let safetyLimitText {
-                            Label(safetyLimitText, systemImage: "exclamationmark.shield")
+                        if let validationMessage {
+                            Label(validationMessage, systemImage: "exclamationmark.shield")
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(AppTheme.steel)
                         }
@@ -91,30 +91,25 @@ struct RecurringRuleEditorView: View {
                         Button("Save") {
                             onSave(makeRecurrence(), isEnabled)
                         }
-                        .disabled(isActive || isSaving || selectedWeekdays.isEmpty || isOverSafetyLimit)
+                        .disabled(isActive || isSaving || selectedWeekdays.isEmpty || validationMessage != nil)
                     }
                 }
             }
         }
     }
 
-    private var isOverSafetyLimit: Bool {
-        guard let maximumDuration = BearLockSafetyPolicy.maximumDuration else {
-            return false
+    private var validationMessage: String? {
+        do {
+            try BearLockSafetyPolicy.validateRecurring(makeRecurrence(), enabled: isEnabled)
+            return nil
+        } catch {
+            return error.localizedDescription
         }
-        return makeRecurrence().duration > maximumDuration
     }
 
     private var previewDateStyle: Date.FormatStyle {
         Date.FormatStyle(date: .abbreviated, time: .shortened,
                          timeZone: TimeZone(identifier: rule.recurrence?.timeZoneIdentifier ?? "") ?? .current)
-    }
-
-    private var safetyLimitText: String? {
-        guard let maximumDuration = BearLockSafetyPolicy.maximumDuration else {
-            return nil
-        }
-        return L10n.format("Debug safety limit: max %d min", Int(maximumDuration / 60))
     }
 
     private func makeRecurrence() -> RecurrenceRule {

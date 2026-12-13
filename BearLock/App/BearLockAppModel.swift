@@ -521,7 +521,12 @@ final class BearLockAppModel: ObservableObject {
 
     private func saveRule(_ replacement: LockRule) async -> OperationOutcome {
         await performSavedOperation("Schedule.update") {
-            try BearLockSafetyPolicy.validateDuration(replacement.single?.duration ?? replacement.recurrence!.duration)
+            switch replacement.schedule {
+            case let .single(single):
+                try BearLockSafetyPolicy.validateDuration(single.duration)
+            case let .recurring(recurrence):
+                try BearLockSafetyPolicy.validateRecurring(recurrence, enabled: replacement.status == .scheduled)
+            }
             try await lockStore.replaceRule(replacement)
         }
     }

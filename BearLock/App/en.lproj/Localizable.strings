@@ -23,6 +23,7 @@
 "Date & Time" = "Date & Time";
 "Data handling" = "Data handling";
 "Debug" = "Debug";
+"Repeating locks must last at least %d min." = "Repeating locks must last at least %d min.";
 "Debug safety limit: lock duration is max %d min." = "Debug safety limit: lock duration is max %d min.";
 "Debug safety limit: max %d min" = "Debug safety limit: max %d min";
 "Debug safety: max %d min" = "Debug safety: max %d min";

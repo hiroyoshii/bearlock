@@ -23,6 +23,7 @@
 "Date & Time" = "日時指定";
 "Data handling" = "データの扱い";
 "Debug" = "Debug";
+"Repeating locks must last at least %d min." = "繰り返しロックは%d分以上に設定してください。";
 "Debug safety limit: lock duration is max %d min." = "Debug安全制限: ロック時間は最大%d分です。";
 "Debug safety limit: max %d min" = "Debug安全制限: 最大%d分";
 "Debug safety: max %d min" = "Debug安全: 最大%d分";

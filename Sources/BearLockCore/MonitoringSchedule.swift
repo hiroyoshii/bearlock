@@ -2,6 +2,7 @@ import Foundation
 
 public struct MonitoringSchedule: Equatable, Sendable {
     public static let maximumActivityCount = 20
+    public static let minimumIntervalMinutes = 15
     public var name: String
     public var start: DateComponents
     public var end: DateComponents
@@ -67,7 +68,7 @@ public struct MonitoringSchedule: Equatable, Sendable {
     private static func oneShotCallback(named name: String, at date: Date, calendar: Calendar) -> Self {
         let startDate = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.up))
         var start = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: startDate)
-        let endDate = startDate.addingTimeInterval(15 * 60)
+        let endDate = startDate.addingTimeInterval(TimeInterval(minimumIntervalMinutes * 60))
         var end = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: endDate)
         start.timeZone = calendar.timeZone
         end.timeZone = calendar.timeZone

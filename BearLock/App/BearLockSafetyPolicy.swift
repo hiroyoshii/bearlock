@@ -22,7 +22,21 @@ enum BearLockSafetyPolicy {
     }
 
     static func validate(_ request: LockCreationRequest) throws {
-        try validateDuration(request.duration)
+        switch request {
+        case let .now(duration, _), let .delayed(_, duration, _), let .fixed(_, duration, _):
+            try validateDuration(duration)
+        case let .recurring(recurrence, _):
+            try validateRecurring(recurrence, enabled: true)
+        }
+    }
+
+    static func validateRecurring(_ recurrence: RecurrenceRule, enabled: Bool) throws {
+        guard enabled else { return }
+        let minimum = MonitoringSchedule.minimumIntervalMinutes
+        guard recurrence.duration >= TimeInterval(minimum * 60) else {
+            throw BearLockSafetyError.repeatTooShort(minimumMinutes: minimum)
+        }
+        try validateDuration(recurrence.duration)
     }
 
     static func validateDuration(_ duration: TimeInterval) throws {
@@ -38,26 +52,14 @@ enum BearLockSafetyPolicy {
 
 enum BearLockSafetyError: LocalizedError {
     case durationTooLong(maximumMinutes: Int)
+    case repeatTooShort(minimumMinutes: Int)
 
     var errorDescription: String? {
         switch self {
+        case let .repeatTooShort(minimumMinutes):
+            return L10n.format("Repeating locks must last at least %d min.", minimumMinutes)
         case let .durationTooLong(maximumMinutes):
             return L10n.format("Debug safety limit: lock duration is max %d min.", maximumMinutes)
-        }
-    }
-}
-
-private extension LockCreationRequest {
-    var duration: TimeInterval {
-        switch self {
-        case let .now(duration, _):
-            return duration
-        case let .delayed(_, duration, _):
-            return duration
-        case let .fixed(_, duration, _):
-            return duration
-        case let .recurring(recurrence, _):
-            return recurrence.duration
         }
     }
 }

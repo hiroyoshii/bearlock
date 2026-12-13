@@ -314,6 +314,7 @@ final class SelectionControlsUITests: XCTestCase {
 
     func testWokenRecurringEditorAllowsChangesBeforeOriginalEnd() throws {
         let app = launchApprovedSeededApp(extraArguments: [
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
             "--ui-testing-active-recurring", "--ui-testing-woken-recurring"
         ])
         let edit = app.buttons.matching(identifier: "scheduled-lock-edit-button").firstMatch

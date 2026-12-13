@@ -228,17 +228,19 @@ struct LockComposerView: View {
     private var canSubmit: Bool {
         guard model.authorizationStatus == .approved, model.lockState.selectedTarget != nil else { return false }
         if !allowsImmediateLock && mode == .now { return false }
-        if let maximumDuration = BearLockSafetyPolicy.maximumDuration, requestDuration > maximumDuration { return false }
-        if mode == .fixedDateTime && repeatMode == .weekdays { return !selectedWeekdays.isEmpty }
-        return true
+        if mode == .fixedDateTime && repeatMode == .weekdays && selectedWeekdays.isEmpty { return false }
+        return (try? BearLockSafetyPolicy.validate(makeRequest())) != nil
     }
     private var minimumDurationMinutes: Double { BearLockSafetyPolicy.maximumDuration == nil ? 15 : 5 }
     private var maximumDurationMinutes: Double { BearLockSafetyPolicy.maximumDuration.map { max(5, $0 / 60) } ?? 720 }
-    private var requestDuration: TimeInterval {
-        guard mode == .fixedDateTime, repeatMode == .weekdays else { return durationMinutes * 60 }
-        return makeRecurrence().duration
-    }
     private var safetyLimitText: String? {
+        if mode == .fixedDateTime && repeatMode == .weekdays {
+            do {
+                try BearLockSafetyPolicy.validateRecurring(makeRecurrence(), enabled: true)
+            } catch {
+                return error.localizedDescription
+            }
+        }
         guard let maximumDuration = BearLockSafetyPolicy.maximumDuration else { return nil }
         return L10n.format("Debug safety limit: max %d min", Int(maximumDuration / 60))
     }

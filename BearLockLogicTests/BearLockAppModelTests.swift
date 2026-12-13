@@ -325,18 +325,81 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertEqual(h.repository.writes, writes)
     }
 
-    func testRecurringEditAndDeletionCancellationUseCommitOutcome() async throws {
+    func testRejectsShortEnabledRepeatBeforeSaving() async throws {
+        let h = try Harness()
+        let short = repeatTomorrow(from: TimeOfDay(hour: 11, minute: 0), to: TimeOfDay(hour: 11, minute: 5))
+        let valid = repeatTomorrow(from: short.startsAt, to: TimeOfDay(hour: 11, minute: 15))
+        let rule = LockRule(recurrence: valid, targetSelectionID: h.target.id)
+        h.repository.state.rules = [rule]
+        await h.model.refresh()
+        let initial = h.repository.state
+        let calls = h.schedule.calls
+
+        let shortEdit = await h.model.updateRecurringRule(rule, recurrence: short, enabled: true)
+        XCTAssertEqual(shortEdit, .rejected)
+        XCTAssertEqual(h.repository.state, initial)
+        XCTAssertEqual(h.schedule.calls, calls)
+
+        let fourteen = repeatTomorrow(from: short.startsAt, to: TimeOfDay(hour: 11, minute: 14))
+        let shortCreation = await h.model.createLock(.recurring(recurrence: fourteen, targetSelectionID: h.target.id))
+        XCTAssertEqual(shortCreation, .rejected)
+        XCTAssertEqual(h.repository.state, initial)
+        XCTAssertEqual(h.schedule.calls, calls)
+    }
+
+    func testCanDisableLegacyShortRepeat() async throws {
+        let h = try Harness()
+        let short = repeatTomorrow(from: TimeOfDay(hour: 11, minute: 0), to: TimeOfDay(hour: 11, minute: 5))
+        let rule = LockRule(recurrence: short, targetSelectionID: h.target.id)
+        h.repository.state.rules = [rule]
+        await h.model.refresh()
+
+        let disabled = await h.model.updateRecurringRule(rule, recurrence: short, enabled: false)
+        XCTAssertEqual(disabled, .saved)
+        let saved = try XCTUnwrap(h.repository.state.rules.first)
+        XCTAssertEqual(saved.status, .disabled)
+        let reenabled = await h.model.updateRecurringRule(saved, recurrence: short, enabled: true)
+        XCTAssertEqual(reenabled, .rejected)
+        XCTAssertEqual(h.repository.state.rules, [saved])
+        let deleted = await h.model.deleteScheduledRule(saved)
+        XCTAssertEqual(deleted, .saved)
+        XCTAssertTrue(h.repository.state.rules.isEmpty)
+    }
+
+    func testFifteenMinuteRepeatUsesWallTimeAcrossMidnight() async throws {
+        let h = try Harness()
+        let daytime = repeatTomorrow(from: TimeOfDay(hour: 11, minute: 0), to: TimeOfDay(hour: 11, minute: 15))
+        let overnight = repeatTomorrow(from: TimeOfDay(hour: 23, minute: 55), to: TimeOfDay(hour: 0, minute: 10))
+        let legacy = repeatTomorrow(from: daytime.startsAt, to: TimeOfDay(hour: 11, minute: 5))
+        let rule = LockRule(recurrence: legacy, targetSelectionID: h.target.id)
+        h.repository.state.rules = [rule]
+        await h.model.refresh()
+
+        let edit = await h.model.updateRecurringRule(rule, recurrence: daytime, enabled: true)
+        let creation = await h.model.createLock(.recurring(recurrence: overnight, targetSelectionID: h.target.id))
+        let expected: OperationOutcome = BearLockSafetyPolicy.maximumDuration == nil ? .saved : .rejected
+        XCTAssertEqual(edit, expected)
+        XCTAssertEqual(creation, expected)
+    }
+
+    private func repeatTomorrow(from start: TimeOfDay, to end: TimeOfDay) -> RecurrenceRule {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date())!
+        let weekday = Weekday(rawValue: calendar.component(.weekday, from: tomorrow))!
+        return RecurrenceRule(weekdays: [weekday], startsAt: start, endsAt: end, timeZoneIdentifier: "UTC")
+    }
+
+    func testRecurringDeletionCancellationUsesCommitOutcome() async throws {
         let h = try Harness()
         let now = Date(), calendar = Calendar.current
         let start = now.addingTimeInterval(-60), end = now.addingTimeInterval(180)
         let recurrence = RecurrenceRule(weekdays: Set(Weekday.allCases),
             startsAt: TimeOfDay(hour: calendar.component(.hour, from: start), minute: calendar.component(.minute, from: start)),
             endsAt: TimeOfDay(hour: calendar.component(.hour, from: end), minute: calendar.component(.minute, from: end)))
-        let rule = LockRule(recurrence: recurrence, targetSelectionID: h.target.id, status: .disabled)
+        let rule = LockRule(recurrence: recurrence, targetSelectionID: h.target.id)
         h.repository.state.rules = [rule]
         await h.model.refresh()
-        let enabled = await h.model.updateRecurringRule(rule, recurrence: recurrence, enabled: true)
-        XCTAssertEqual(enabled, .saved)
         let deleted = await h.model.deleteScheduledRule(rule)
         XCTAssertEqual(deleted, .saved)
         XCTAssertNotNil(h.repository.state.rules.first?.scheduledDeletionAt)
