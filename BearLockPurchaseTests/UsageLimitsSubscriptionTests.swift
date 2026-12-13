@@ -1,3 +1,4 @@
+import BearLockCore
 import StoreKit
 import StoreKitTest
 import XCTest
@@ -53,6 +54,28 @@ final class UsageLimitsSubscriptionTests: XCTestCase {
         XCTAssertTrue(recovered)
         XCTAssertEqual(expiry, purchasedExpiry)
 
+        let purchase = await Transaction.latest(for: product.id)
+        let original = try XCTUnwrap(try purchase?.payloadValue)
+        await store.subscribe(purchase: { _ in .success(.unverified(original, .invalidSignature)) }) { value in
+            expiry = value
+            XCTFail("An unverified transaction must never reach persistence")
+            return true
+        }
+        XCTAssertEqual(expiry, purchasedExpiry)
+        XCTAssertNotNil(store.message)
+
+        try session.forceRenewalOfSubscription(productIdentifier: product.id)
+        try await awaitStoreKitState {
+            guard let latest = await Transaction.latest(for: product.id),
+                  case let .verified(renewal) = latest, renewal.id != original.id,
+                  let renewedExpiry = renewal.expirationDate else { return false }
+            let refreshed = await relaunched.refreshEntitlement {
+                expiry = $0
+                return true
+            }
+            return refreshed && expiry == renewedExpiry
+        }
+
         try session.expireSubscription(productIdentifier: product.id)
         try await awaitStoreKitState {
             await relaunched.restore {
@@ -60,6 +83,47 @@ final class UsageLimitsSubscriptionTests: XCTestCase {
                 return true
             }
             return expiry == nil
+        }
+    }
+
+    func testRenewalAcrossOldExpiry() async throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let expiry = ISO8601DateFormatter().date(from: "2026-12-14T12:00:00Z")!
+        let nextExpiry = try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: expiry))
+        let target = LockTargetSelectionRef(displayName: "Apps", tokenData: Data([1]))
+        let regular = LockRule(kind: .fixedDateTime, startsAt: expiry.addingTimeInterval(-900),
+                               duration: 1800, targetSelectionID: target.id)
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = JSONFileLockRepository(fileURL: directory.appending(path: "state.json"))
+        let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(isEnabled: true, targetSelection: target),
+            usageDayStart: calendar.startOfDay(for: expiry), consumedMinutes: 10, subscriptionExpiresAt: expiry)
+        try repository.save(LockState(targetSelections: [target], rules: [regular], dailyAllowance: allowance))
+        let store = LockStore(repository: repository)
+        let daily = DailyAllowanceState.shieldStoreName
+        let regularStore = try XCTUnwrap(regular.shieldStoreNames.first)
+        let oldMonitor = try XCTUnwrap(expiryMonitor(in: repository.load(), at: expiry.addingTimeInterval(-1)))
+
+        try await store.setDailyAllowanceSubscriptionExpiry(nextExpiry, calendar: calendar)
+        let renewed = try repository.load()
+        XCTAssertNotEqual(try XCTUnwrap(expiryMonitor(in: renewed, at: expiry)).name, oldMonitor.name)
+        XCTAssertEqual(try renewed.shieldSlotDecision(named: daily, at: expiry)?.selection, target)
+        XCTAssertEqual(try renewed.shieldSlotDecision(named: regularStore, at: expiry)?.selection, target)
+
+        try await store.setDailyAllowanceSubscriptionExpiry(nil, calendar: calendar)
+        let revoked = try repository.load()
+        XCTAssertNil(try revoked.shieldSlotDecision(named: daily, at: expiry))
+        XCTAssertEqual(try revoked.shieldSlotDecision(named: regularStore, at: expiry)?.selection, target)
+
+        try await store.setDailyAllowanceSubscriptionExpiry(nextExpiry, calendar: calendar)
+        let resubscribed = try repository.load()
+        XCTAssertEqual(resubscribed.dailyAllowance.remainingMinutes(at: expiry, calendar: calendar), 50)
+        XCTAssertEqual(try resubscribed.shieldSlotDecision(named: daily, at: expiry)?.selection, target)
+    }
+
+    private func expiryMonitor(in state: LockState, at date: Date) -> MonitoringSchedule? {
+        MonitoringSchedule.desired(for: state, at: date).first {
+            $0.name.hasPrefix(MonitoringSchedule.subscriptionExpiryPrefix)
         }
     }
 

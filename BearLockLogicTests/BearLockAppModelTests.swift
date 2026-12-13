@@ -125,6 +125,22 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertFalse(h.model.isUpdatingLock)
     }
 
+    func testSubscriptionSaveFailurePreservesTheCurrentEntitlement() async throws {
+        let h = try Harness()
+        let expiry = Date().addingTimeInterval(3600)
+        h.repository.state.dailyAllowance.subscriptionExpiresAt = expiry
+        await h.model.refresh()
+        let calls = h.schedule.calls
+        h.repository.failWrite = true
+
+        let saved = await h.model.updateUsageLimitsSubscription(expiresAt: nil)
+
+        XCTAssertFalse(saved)
+        XCTAssertEqual(h.repository.state.dailyAllowance.subscriptionExpiresAt, expiry)
+        XCTAssertEqual(h.model.lockState.dailyAllowance.subscriptionExpiresAt, expiry)
+        XCTAssertEqual(h.schedule.calls, calls)
+    }
+
     func testSubscriptionActivationAndExpiryReconcileExistingUsageLimits() async throws {
         let h = try Harness()
         let target = LockTargetSelectionRef(displayName: "Tests", tokenData: Data([1]))
