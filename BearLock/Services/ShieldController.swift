@@ -7,35 +7,70 @@ protocol ShieldControlling: Sendable {
     func reconcile(state: LockState, at date: Date) throws
 }
 
-struct ManagedSettingsShieldController: ShieldControlling, @unchecked Sendable {
+struct ManagedSettingsShieldController: ShieldControlling {
+    private let decode: @Sendable (LockTargetSelectionRef) throws -> FamilyActivitySelection
+
+    init(decode: @escaping @Sendable (LockTargetSelectionRef) throws -> FamilyActivitySelection = { try $0.decodedSelection() }) {
+        self.decode = decode
+    }
+
     func reconcile(state: LockState, at date: Date = Date()) throws {
         // A private-directory fallback must never be mistaken for empty shared state.
         guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier) != nil else {
             throw CocoaError(.fileReadNoPermission)
         }
 
-        let decisions = try state.shieldSlotDecisions(at: date)
-        // Decode every active selection before changing any store.
-        let decoded = try decisions.map { ($0.storeName, try $0.selection.decodedSelection()) }
-        let activeNames = Set(decoded.map(\.0))
-        let desiredNames = state.shieldStoreNames(at: date)
-        var existingNames: Set<ManagedSettingsStore.Name> = []
+        let existingNames: Set<ManagedSettingsStore.Name>?
         if #available(iOS 26.5, *) {
-            existingNames.formUnion(ManagedSettingsStore.stores.filter { $0.rawValue.hasPrefix("bearlock.") })
+            existingNames = ManagedSettingsStore.stores.filter { $0.rawValue.hasPrefix("bearlock.") }
+        } else {
+            existingNames = nil
         }
+        defer {
+            if #available(iOS 26.5, *), let existingNames {
+                let desiredNames = state.shieldStoreNames(at: date)
+                ManagedSettingsStore.deleteStores(existingNames.filter { !desiredNames.contains($0.rawValue) })
+            }
+        }
+        try reconcile(state: state, at: date, existingStoreNames: existingNames.map { Set($0.map(\.rawValue)) },
+            write: write)
+    }
 
-        for (name, selection) in decoded {
-            apply(selection, to: ManagedSettingsStore(named: .init(name)))
+    func reconcile(state: LockState, at date: Date, existingStoreNames: Set<String>?,
+                   write: (String, FamilyActivitySelection?) -> Void) throws {
+        // Older systems cannot enumerate stores. Saved rules still identify stores
+        // that may need clearing after a missed end callback.
+        let knownNames = existingStoreNames ?? Set(state.rules.flatMap(\.shieldStoreNames))
+        let names = state.shieldStoreNames(at: date).union(knownNames)
+        try reconcile(state: state, at: date, storeNames: names, write: write)
+    }
+
+    private func reconcile(state: LockState, at date: Date, storeNames: Set<String>,
+                   write: (String, FamilyActivitySelection?) -> Void) throws {
+        var failure: Error?
+        var clears: [String] = []
+        for name in storeNames.sorted() {
+            do {
+                if let decision = try state.shieldSlotDecision(named: name, at: date) {
+                    try write(name, decode(decision.selection))
+                } else {
+                    clears.append(name)
+                }
+            } catch {
+                failure = failure ?? error
+            }
         }
-        for name in desiredNames where !activeNames.contains(name) {
-            ManagedSettingsStore(named: .init(name)).clearAllSettings()
-        }
-        let orphanNames = Set(existingNames.filter { !desiredNames.contains($0.rawValue) })
-        for name in orphanNames {
-            ManagedSettingsStore(named: name).clearAllSettings()
-        }
-        if #available(iOS 26.5, *) {
-            ManagedSettingsStore.deleteStores(orphanNames)
+        // Apply the incoming shield before clearing the outgoing one at a handoff.
+        for name in clears { write(name, nil) }
+        if let failure { throw failure }
+    }
+
+    private func write(_ name: String, _ selection: FamilyActivitySelection?) {
+        let store = ManagedSettingsStore(named: .init(name))
+        if let selection {
+            apply(selection, to: store)
+        } else if store.shield.applications != nil || store.shield.applicationCategories != nil || store.shield.webDomains != nil {
+            store.clearAllSettings()
         }
     }
 
@@ -44,12 +79,7 @@ struct ManagedSettingsShieldController: ShieldControlling, @unchecked Sendable {
         guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier) != nil else {
             throw CocoaError(.fileReadNoPermission)
         }
-        let store = ManagedSettingsStore(named: .init(storeName))
-        guard let decision = try state.shieldSlotDecision(named: storeName, at: date) else {
-            store.clearAllSettings()
-            return
-        }
-        apply(try decision.selection.decodedSelection(), to: store)
+        try reconcile(state: state, at: date, storeNames: [storeName], write: write)
     }
 
     private func apply(_ selection: FamilyActivitySelection, to store: ManagedSettingsStore) {

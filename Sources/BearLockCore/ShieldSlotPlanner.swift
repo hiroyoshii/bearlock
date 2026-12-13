@@ -54,27 +54,38 @@ public extension LockState {
     /// Active stores are derived only from persisted rules and the current time. The callback
     /// type is deliberately absent, making duplicate, delayed, and reversed callbacks idempotent.
     func shieldSlotDecisions(at date: Date) throws -> [ShieldSlotDecision] {
-        let regular: [ShieldSlotDecision] = try rules.compactMap { rule -> ShieldSlotDecision? in
-            guard rule.isScheduled(at: date),
-                  let occurrence = rule.occurrence(containing: date),
-                  date < wakeState.effectiveEnd(of: occurrence)
-            else { return nil }
-            guard let selection = targetSelections.last(where: { $0.id == rule.targetSelectionID }) else {
-                throw LockEvaluationError.missingSelection(rule.targetSelectionID)
-            }
-            return ShieldSlotDecision(
-                storeName: rule.shieldStoreName(forOccurrenceStartingAt: occurrence.startedAt),
-                selection: selection
-            )
+        var decisions = try rules.compactMap { try regularShieldSlot(for: $0, at: date) }
+        if let daily = try shieldSlotDecision(named: DailyAllowanceState.shieldStoreName, at: date) {
+            decisions.append(daily)
         }
-        if let selection = dailyAllowance.shieldTarget(at: date) {
-            return regular + [ShieldSlotDecision(storeName: DailyAllowanceState.shieldStoreName, selection: selection)]
-        }
-        return regular
+        return decisions
     }
 
     func shieldSlotDecision(named storeName: String, at date: Date) throws -> ShieldSlotDecision? {
-        try shieldSlotDecisions(at: date).first { $0.storeName == storeName }
+        if storeName == DailyAllowanceState.shieldStoreName {
+            return try dailyAllowance.shieldTarget(at: date).map {
+                ShieldSlotDecision(storeName: storeName, selection: $0)
+            }
+        }
+        for rule in rules where rule.shieldStoreNames.contains(storeName) {
+            if let decision = try regularShieldSlot(for: rule, named: storeName, at: date) {
+                return decision
+            }
+        }
+        return nil
+    }
+
+    private func regularShieldSlot(for rule: LockRule, named name: String? = nil, at date: Date) throws -> ShieldSlotDecision? {
+        guard rule.isScheduled(at: date),
+              let occurrence = rule.occurrence(containing: date),
+              date < wakeState.effectiveEnd(of: occurrence)
+        else { return nil }
+        let storeName = rule.shieldStoreName(forOccurrenceStartingAt: occurrence.startedAt)
+        guard name == nil || name == storeName else { return nil }
+        guard let selection = targetSelections.last(where: { $0.id == rule.targetSelectionID }) else {
+            throw LockEvaluationError.missingSelection(rule.targetSelectionID)
+        }
+        return ShieldSlotDecision(storeName: storeName, selection: selection)
     }
 }
 

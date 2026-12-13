@@ -4,6 +4,32 @@ import XCTest
 
 @MainActor
 final class BearLockAppModelTests: XCTestCase {
+    func testBadTokenDoesNotPreventIndependentApplyAndClear() throws {
+        let now = Date()
+        let corrupt = LockTargetSelectionRef(displayName: "Corrupt", tokenData: Data([0xff]))
+        let valid = LockTargetSelectionRef(displayName: "Valid", tokenData: Data([1]))
+        let badRule = LockRule(kind: .immediate, startsAt: now, duration: 900, targetSelectionID: corrupt.id)
+        let expired = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-900), duration: 900,
+                               targetSelectionID: valid.id)
+        let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(isEnabled: true, targetSelection: valid),
+                                            subscriptionExpiresAt: .distantFuture)
+        let state = LockState(targetSelections: [corrupt, valid], rules: [badRule, expired], dailyAllowance: allowance)
+        let expiredName = try XCTUnwrap(expired.shieldStoreNames.first)
+        let controller = ManagedSettingsShieldController { reference in
+            if reference == valid { return FamilyActivitySelection() }
+            return try reference.decodedSelection()
+        }
+
+        for existingNames: Set<String>? in [nil, [expiredName]] {
+            var writes: [String] = []
+            XCTAssertThrowsError(try controller.reconcile(state: state, at: now, existingStoreNames: existingNames,
+                write: { name, selection in
+                    writes.append(selection == nil ? "Clear \(name)" : "Apply \(name)")
+                }))
+            XCTAssertEqual(writes, ["Apply \(DailyAllowanceState.shieldStoreName)", "Clear \(expiredName)"])
+        }
+    }
+
     func testStoppingDailyAllowanceKeepsTargetAndSchedulesStopForTomorrow() async throws {
         let h = try Harness()
         var target = h.target
@@ -111,10 +137,10 @@ final class BearLockAppModelTests: XCTestCase {
         let expiry = Date().addingTimeInterval(3600)
         let activated = await h.model.updateUsageLimitsSubscription(expiresAt: expiry)
         XCTAssertTrue(activated)
-        XCTAssertNotNil(h.model.lockState.dailyAllowance.shieldTarget(at: Date()))
+        XCTAssertNotNil(try h.model.lockState.dailyAllowance.shieldTarget(at: Date()))
         let ended = await h.model.updateUsageLimitsSubscription(expiresAt: nil)
         XCTAssertTrue(ended)
-        XCTAssertNil(h.model.lockState.dailyAllowance.shieldTarget(at: Date()))
+        XCTAssertNil(try h.model.lockState.dailyAllowance.shieldTarget(at: Date()))
         XCTAssertEqual(h.model.lockState.dailyAllowance.currentPolicy, policy)
     }
 

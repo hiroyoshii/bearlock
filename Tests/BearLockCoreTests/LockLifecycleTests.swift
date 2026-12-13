@@ -90,6 +90,23 @@ final class LockLifecycleTests: XCTestCase {
         XCTAssertThrowsError(try reconcile(repository, at: start, apply: { _ in XCTFail("Partial apply") }))
     }
 
+    func testMissingSelectionDoesNotBreakDailySlot() throws {
+        let rule = oneShot()
+        let dailyTarget = LockTargetSelectionRef(displayName: "Daily", tokenData: Data([1]))
+        let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(isEnabled: true,
+            targetSelection: dailyTarget), subscriptionExpiresAt: .distantFuture)
+        let state = LockState(rules: [rule], dailyAllowance: allowance)
+
+        XCTAssertEqual(try state.shieldSlotDecision(named: DailyAllowanceState.shieldStoreName, at: start)?.selection,
+                       dailyTarget)
+        let store = try XCTUnwrap(rule.shieldStoreNames.first)
+        XCTAssertThrowsError(try state.shieldSlotDecision(named: store, at: start)) { error in
+            guard case LockEvaluationError.missingSelection(rule.targetSelectionID) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+
     func testNoStateWriteIsRequiredToApplyOrClearAndApplyFailureCanRetry() throws {
         let repository = FaultRepository(LockState(targetSelections: [target], rules: [oneShot()]))
         repository.failWrite = true

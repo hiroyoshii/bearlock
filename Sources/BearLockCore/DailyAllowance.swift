@@ -230,13 +230,11 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
         self.grant = grant
     }
 
-    public func shieldTarget(at date: Date, calendar: Calendar = .current) -> LockTargetSelectionRef? {
+    public func shieldTarget(at date: Date, calendar: Calendar = .current) throws -> LockTargetSelectionRef? {
         let policy = policy(at: date, calendar: calendar)
-        guard policy.isEnabled,
-              policy.targetSelection?.tokenData != nil,
-              activeGrant(at: date) == nil
-        else { return nil }
-        return policy.targetSelection
+        guard policy.isEnabled, activeGrant(at: date) == nil else { return nil }
+        guard let target = policy.targetSelection else { throw DailyAllowanceError.missingTarget }
+        return target
     }
 
     public func isNearLocalDayBoundary(at date: Date, calendar: Calendar = .current) -> Bool {

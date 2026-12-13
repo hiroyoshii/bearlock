@@ -263,7 +263,7 @@ final class BearLockAppModel: ObservableObject {
         do {
             let now = Date()
             try shieldController.reconcile(state: lockState, at: now)
-            diagnostics.record("Lock.reconcile", detail: "now=\(now.ISO8601Format()) stores=\(try lockState.shieldSlotDecisions(at: now).map(\.storeName))")
+            diagnostics.record("Lock.reconcile", detail: "now=\(now.ISO8601Format())")
         } catch {
             reflected = false
             monitoringUpdateFailed = true

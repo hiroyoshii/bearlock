@@ -9,7 +9,7 @@ struct DailyAllowanceShieldMatcher {
         matches: (FamilyActivitySelection) -> Bool
     ) -> Bool {
         guard let state,
-              let target = state.dailyAllowance.shieldTarget(at: date),
+              let target = try? state.dailyAllowance.shieldTarget(at: date),
               let selection = try? target.decodedSelection(),
               matches(selection)
         else { return false }

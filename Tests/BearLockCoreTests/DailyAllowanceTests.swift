@@ -158,7 +158,7 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertTrue(grant.needsExpiryMonitor(named: schedule.name, at: grant.expiresAt.addingTimeInterval(-0.75)))
         XCTAssertFalse(grant.needsExpiryMonitor(named: schedule.name, at: start))
         XCTAssertFalse(grant.needsExpiryMonitor(named: "old-grant", at: now))
-        XCTAssertNotNil(allowance.shieldTarget(at: start, calendar: calendar))
+        XCTAssertNotNil(try allowance.shieldTarget(at: start, calendar: calendar))
     }
 
     func testAllowanceShieldCoexistsWithRegularLockAndReturnsAfterGrantExpires() throws {
