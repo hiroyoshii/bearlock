@@ -47,6 +47,21 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertEqual(allowance.consumedMinutes, 5, "Natural expiry does not return the reserved minutes")
     }
 
+    func testRefundBelowMinimumIsNotAvailable() throws {
+        let start = date("2026-11-14T12:00:00Z")
+        for elapsed in 10...14 {
+            var allowance = configuredAllowance(limit: 15, at: start)
+            let grant = try allowance.beginGrant(minutes: 15, at: start, calendar: calendar)
+            let now = start.addingTimeInterval(TimeInterval(elapsed * 60))
+            try allowance.endGrant(id: grant.id, at: now, calendar: calendar)
+            let state = LockState(dailyAllowance: allowance)
+
+            XCTAssertEqual(allowance.remainingMinutes(at: now), 15 - elapsed)
+            XCTAssertEqual(allowance.availableDurations(at: now), elapsed == 10 ? [5] : [])
+            XCTAssertEqual(state.dailyAllowanceAccessState(at: now), elapsed == 10 ? .available : .exhausted)
+        }
+    }
+
     func testEndingGrantEarlyRefundsOnlyWholeUnusedMinutes() throws {
         let now = date("2026-11-14T12:00:00Z")
         var allowance = configuredAllowance(limit: 60, at: now)
@@ -143,6 +158,28 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertEqual(boundary?.start.timeZone, tokyo.timeZone)
     }
 
+    func testAppliedPolicyStopsShowingAsPending() throws {
+        var tokyo = calendar
+        tokyo.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        var taipei = calendar
+        taipei.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Taipei"))
+        let before = date("2026-11-14T14:59:59Z")
+        let boundary = date("2026-11-14T15:00:00Z")
+        let target = LockTargetSelectionRef(displayName: "Apps", tokenData: Data([1]))
+        var allowance = DailyAllowanceState(subscriptionExpiresAt: .distantFuture)
+        try allowance.configure(policy(limit: 60, target: target), at: before, calendar: tokyo)
+        try allowance.configure(policy(limit: 30, target: target), at: before, calendar: tokyo)
+
+        let pending = try XCTUnwrap(allowance.upcomingPolicy(at: before))
+        XCTAssertEqual(pending.effectiveAt, boundary)
+        XCTAssertEqual(allowance.nextDayBoundary(at: before, calendar: taipei), boundary)
+        XCTAssertEqual(taipei.component(.hour, from: pending.effectiveAt), 23)
+        XCTAssertEqual(allowance.policy(at: before, calendar: taipei).dailyLimitMinutes, 60)
+        XCTAssertEqual(allowance.policy(at: boundary, calendar: taipei).dailyLimitMinutes, 30)
+        XCTAssertNil(allowance.upcomingPolicy(at: boundary))
+        XCTAssertEqual(allowance.pendingPolicy, pending)
+    }
+
     func testAppliedPendingPolicyStaysCurrentWhenFollowingChangeIsScheduled() throws {
         let monday = date("2026-11-16T10:00:00Z")
         let initial = policy(limit: 60, target: LockTargetSelectionRef(displayName: "A", tokenData: Data([1])))
@@ -206,7 +243,7 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertTrue(try state.shieldSlotDecisions(at: grant.expiresAt).contains { $0.storeName == regular.shieldStoreName(forOccurrenceStartingAt: regular.single!.startsAt) })
     }
 
-    func testNormalLockBlocksAllowanceOnlyWhenItCoversTheSameTarget() {
+    func testNormalLockBlocksAllowanceOnlyWhenItCoversTheSameTarget() throws {
         let now = date("2026-11-14T12:00:00Z")
         let dailyTarget = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
         let otherTarget = LockTargetSelectionRef(displayName: "Work", tokenData: Data([2]))
@@ -216,10 +253,13 @@ final class DailyAllowanceTests: XCTestCase {
         let otherTargetRule = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 1800,
             targetSelectionID: otherTarget.id)
         let blockedState = LockState(targetSelections: [dailyTarget], rules: [sameTargetRule], dailyAllowance: allowance)
-        let availableState = LockState(targetSelections: [dailyTarget, otherTarget], rules: [otherTargetRule], dailyAllowance: allowance)
+        var availableState = LockState(targetSelections: [dailyTarget, otherTarget], rules: [otherTargetRule], dailyAllowance: allowance)
 
         XCTAssertNotNil(blockedState.activeNormalLockBlockingDailyAllowance(at: now))
         XCTAssertNil(availableState.activeNormalLockBlockingDailyAllowance(at: now))
+        let grant = try availableState.dailyAllowance.beginGrant(minutes: 5, at: now, calendar: calendar)
+        XCTAssertEqual(availableState.dailyAllowanceAccessState(at: now), .temporarilyUnlocked(grant))
+        XCTAssertEqual(try availableState.shieldSlotDecisions(at: now).map(\.selection), [otherTarget])
     }
 
     func testAllowanceRunsEveryDayEvenWhenLegacyPolicyStoredWeekdays() throws {

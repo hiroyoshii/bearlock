@@ -23,7 +23,7 @@ public extension LockState {
         guard policy.isEnabled else { return .disabled }
         if activeNormalLockBlockingDailyAllowance(at: date) != nil { return .blockedByNormalLock }
         if let grant = dailyAllowance.activeGrant(at: date) { return .temporarilyUnlocked(grant) }
-        if dailyAllowance.remainingMinutes(at: date) == 0 { return .exhausted }
+        if dailyAllowance.remainingMinutes(at: date) < DailyAllowanceState.minimumGrantMinutes { return .exhausted }
         if dailyAllowance.isNearLocalDayBoundary(at: date) { return .dayBoundaryTooClose }
         return .available
     }

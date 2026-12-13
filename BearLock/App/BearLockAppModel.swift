@@ -30,9 +30,6 @@ final class BearLockAppModel: ObservableObject {
     @Published private(set) var isRefreshing = false
 
     var activeLock: ActiveLock? { lockState.activeLockForDisplay(at: Date()) }
-    var activeDailyAllowanceGrant: DailyAllowanceGrant? { lockState.dailyAllowance.activeGrant(at: Date()) }
-    var dailyAllowanceRemainingMinutes: Int { lockState.dailyAllowance.remainingMinutes(at: Date()) }
-    var availableDailyAllowanceDurations: [Int] { lockState.dailyAllowance.availableDurations(at: Date()) }
     private let diagnostics = DiagnosticsLogger.shared
 
     init(
@@ -367,17 +364,15 @@ final class BearLockAppModel: ObservableObject {
         guard !isCreatingLock, !isUpdatingLock, !isHandlingWake else { return .rejected }
         isUpdatingLock = true
         defer { isUpdatingLock = false; refreshDiagnostics() }
-        var registeredGrant: String?
         do {
             guard authorizationStatus == .approved else { throw DailyAllowanceError.notAvailableToday }
             let prepared = try await lockStore.prepareDailyAllowanceGrant(minutes: minutes)
             let schedule = MonitoringSchedule.allowanceExpiry(for: prepared.grant)
             guard try scheduleController.register(schedule) else { throw DailyAllowanceError.monitoringUnavailable }
-            registeredGrant = schedule.name
             do {
                 try await lockStore.beginDailyAllowanceGrant(prepared.grant, preparedAt: prepared.preparedAt)
             } catch {
-                if let registeredGrant { try? scheduleController.stopMonitoring(registeredGrant) }
+                try? scheduleController.stopMonitoring(schedule.name)
                 throw error
             }
         } catch {
@@ -385,7 +380,7 @@ final class BearLockAppModel: ObservableObject {
             return .rejected
         }
         let reflected = await synchronizeAndReconcile()
-        diagnostics.record("DailyAllowance.grant.succeeded", detail: "minutes=\(minutes)")
+        diagnostics.record("DailyAllowance.grant.saved", detail: "minutes=\(minutes)")
         return reflected ? .saved : .savedNeedsReflection
     }
 

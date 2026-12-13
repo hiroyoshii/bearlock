@@ -77,7 +77,8 @@ public struct DailyAllowanceGrant: Codable, Equatable, Sendable, Identifiable {
 
 public struct DailyAllowanceState: Codable, Equatable, Sendable {
     public static let shieldStoreName = "bearlock.daily"
-    public static let allowanceDurations = [5, 10, 15]
+    public static let minimumGrantMinutes = 5
+    public static let allowanceDurations = [minimumGrantMinutes, 10, 15]
 
     public var currentPolicy: DailyAllowancePolicy
     public var pendingPolicy: ScheduledDailyAllowancePolicy?
@@ -119,9 +120,13 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
         return pendingPolicy.policy
     }
 
+    public func upcomingPolicy(at date: Date) -> ScheduledDailyAllowancePolicy? {
+        guard let pendingPolicy, pendingPolicy.effectiveAt > date else { return nil }
+        return pendingPolicy
+    }
+
     public func policyForEditing(at date: Date, calendar: Calendar = .current) -> DailyAllowancePolicy {
-        guard let pendingPolicy, pendingPolicy.effectiveAt > date else { return savedPolicy(at: date) }
-        return pendingPolicy.policy
+        upcomingPolicy(at: date)?.policy ?? savedPolicy(at: date)
     }
 
     public func requiresBoundaryMonitoring(at date: Date, calendar: Calendar = .current) -> Bool {
@@ -130,7 +135,7 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
 
     func hasEnabledPolicy(at date: Date) -> Bool {
         if savedPolicy(at: date).isEnabled { return true }
-        return pendingPolicy.map { $0.effectiveAt > date && $0.policy.isEnabled } ?? false
+        return upcomingPolicy(at: date)?.policy.isEnabled == true
     }
 
     public func dayCalendar(from calendar: Calendar = .current) -> Calendar {
@@ -239,7 +244,7 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
 
     public func isNearLocalDayBoundary(at date: Date, calendar: Calendar = .current) -> Bool {
         guard let dayEnd = nextDayBoundary(at: date, calendar: calendar) else { return false }
-        return Int(dayEnd.timeIntervalSince(date) / 60) < 5
+        return Int(dayEnd.timeIntervalSince(date) / 60) < Self.minimumGrantMinutes
     }
 
     private func usedMinutes(on date: Date, calendar: Calendar) -> Int {

@@ -51,33 +51,7 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertTrue(h.repository.state.dailyAllowance.isConfigured)
     }
 
-    func testAllowanceRegistrationFailureDoesNotConsumeOrChangeShields() async throws {
-        for shouldThrow in [false, true] {
-            let h = try Harness()
-            var target = h.target
-            target.tokenData = Data([1])
-            h.repository.state.targetSelections = [target]
-            h.repository.state.dailyAllowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
-                isEnabled: true, targetSelection: target, dailyLimitMinutes: 60
-            ), subscriptionExpiresAt: .distantFuture)
-            await h.model.refresh()
-            let original = h.repository.state.dailyAllowance
-            let shieldCalls = h.shield.calls
-            h.schedule.registerReturnsFalse = !shouldThrow
-            h.schedule.fail = shouldThrow
-
-            let result = await h.model.beginDailyAllowanceGrant(minutes: 5)
-
-            XCTAssertEqual(result, .rejected)
-            XCTAssertEqual(h.repository.state.dailyAllowance, original)
-            XCTAssertEqual(h.model.lockState.dailyAllowance, original)
-            XCTAssertEqual(h.shield.calls, shieldCalls)
-            XCTAssertTrue(h.schedule.stoppedNames.isEmpty)
-            XCTAssertFalse(h.model.isUpdatingLock)
-        }
-    }
-
-    func testAllowanceSaveFailureClearsOnlyItsNewExpiryMonitor() async throws {
+    func testGrantReflectionRetryDoesNotDebitTwice() async throws {
         let h = try Harness()
         var target = h.target
         target.tokenData = Data([1])
@@ -88,16 +62,49 @@ final class BearLockAppModelTests: XCTestCase {
         await h.model.refresh()
         let original = h.repository.state.dailyAllowance
         let shieldCalls = h.shield.calls
+
+        for throwsRegistrationError in [false, true] {
+            h.schedule.fail = throwsRegistrationError
+            h.schedule.registerReturnsFalse = !throwsRegistrationError
+            let rejected = await h.model.beginDailyAllowanceGrant(minutes: 5)
+            XCTAssertEqual(rejected, .rejected)
+            XCTAssertEqual(h.repository.state.dailyAllowance, original)
+            XCTAssertEqual(h.model.lockState.dailyAllowance, original)
+            XCTAssertEqual(h.shield.calls, shieldCalls)
+            XCTAssertTrue(h.schedule.stoppedNames.isEmpty)
+            XCTAssertFalse(h.model.isUpdatingLock)
+        }
+
+        h.schedule.fail = false
+        h.schedule.registerReturnsFalse = false
         h.repository.failWrite = true
-
-        let result = await h.model.beginDailyAllowanceGrant(minutes: 5)
-
-        XCTAssertEqual(result, .rejected)
+        let rejected = await h.model.beginDailyAllowanceGrant(minutes: 5)
+        XCTAssertEqual(rejected, .rejected)
         XCTAssertEqual(h.repository.state.dailyAllowance, original)
         XCTAssertEqual(h.shield.calls, shieldCalls)
-        XCTAssertEqual(h.schedule.stoppedNames.count, 1)
-        XCTAssertTrue(h.schedule.stoppedNames[0].hasPrefix("bearlock.daily.grant."))
+        XCTAssertEqual(h.schedule.stoppedNames, Array(h.schedule.registeredNames.suffix(1)))
         XCTAssertFalse(h.model.isUpdatingLock)
+
+        h.repository.failWrite = false
+        h.shield.fail = true
+        let outcome = await h.model.beginDailyAllowanceGrant(minutes: 5)
+        XCTAssertEqual(outcome, .savedNeedsReflection)
+        XCTAssertTrue(h.model.monitoringUpdateFailed)
+        let saved = h.repository.state.dailyAllowance
+        let grant = try XCTUnwrap(saved.grant)
+        XCTAssertEqual(saved.remainingMinutes(at: Date()), 55)
+        XCTAssertEqual(h.schedule.registeredNames.last, grant.monitoringName)
+        let registered = h.schedule.registeredNames
+        let writes = h.repository.writes
+
+        h.shield.fail = false
+        await h.model.refresh()
+        XCTAssertFalse(h.model.monitoringUpdateFailed)
+        XCTAssertEqual(h.model.lockState.dailyAllowance.grant, grant)
+        XCTAssertEqual(h.repository.state.dailyAllowance, saved)
+        XCTAssertEqual(h.repository.writes, writes)
+        XCTAssertEqual(h.schedule.registeredNames, registered)
+        XCTAssertEqual(h.shield.selections, [], "The saved grant keeps the daily shield off")
     }
 
     func testEndingDailyAllowanceGrantSaveFailureDoesNotRefundOrEndGrant() async throws {

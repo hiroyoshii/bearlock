@@ -10,17 +10,20 @@ struct DailyAllowanceEditorView: View {
     @State private var errorMessage: String?
 
     let currentEnabled: Bool
+    let effectiveDate: Date?
     let onCancel: () -> Void
     let onSaved: () -> Void
 
     init(
         policy: DailyAllowancePolicy,
         currentEnabled: Bool,
+        effectiveDate: Date?,
         onCancel: @escaping () -> Void,
         onSaved: @escaping () -> Void
     ) {
         _policy = State(initialValue: policy)
         self.currentEnabled = currentEnabled
+        self.effectiveDate = effectiveDate
         self.onCancel = onCancel
         self.onSaved = onSaved
     }
@@ -52,13 +55,15 @@ struct DailyAllowanceEditorView: View {
             }
             .accessibilityIdentifier("daily-allowance-edit-limit-picker")
 
-            Text(L10n.format("Changes take effect %@. Today's lock remains active.", effectiveDate.formatted(date: .abbreviated, time: .omitted)))
-                .font(.caption)
-                .foregroundStyle(AppTheme.steel)
-                .accessibilityIdentifier("daily-allowance-effective-date")
+            if let effectiveDate {
+                Text(L10n.format("Changes take effect %@.", effectiveDate.formatted(date: .abbreviated, time: .shortened)))
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.steel)
+                    .accessibilityIdentifier("daily-allowance-effective-date")
+            }
 
             HStack {
-                Button(currentEnabled ? "Stop Tomorrow" : "Restart Tomorrow") {
+                Button(currentEnabled ? "Schedule Stop" : "Schedule Restart") {
                     var updated = policy
                     updated.isEnabled = !currentEnabled
                     save(updated)
@@ -84,10 +89,6 @@ struct DailyAllowanceEditorView: View {
             do { selection = try model.dailyAllowanceActivitySelection() }
             catch { errorMessage = error.localizedDescription }
         }
-    }
-
-    private var effectiveDate: Date {
-        Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date()
     }
 
     private var hasTarget: Bool {

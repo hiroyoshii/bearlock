@@ -133,9 +133,11 @@ private struct DailyAllowanceLockRow: View {
     @State private var isEditing = false
     let now: Date
 
+    private var allowance: DailyAllowanceState { model.lockState.dailyAllowance }
+
     var body: some View {
         let state = model.lockState.dailyAllowanceAccessState(at: now)
-        let policy = model.lockState.dailyAllowance.policy(at: now)
+        let policy = allowance.policy(at: now)
         VStack(alignment: .leading, spacing: 10) {
             if state == .subscriptionRequired {
                 Text("Always Lock").font(.headline.bold()).foregroundStyle(AppTheme.navy)
@@ -143,8 +145,9 @@ private struct DailyAllowanceLockRow: View {
                 UsageLimitsSubscriptionView()
             } else if isEditing {
                 DailyAllowanceEditorView(
-                    policy: model.lockState.dailyAllowance.policyForEditing(at: now),
+                    policy: allowance.policyForEditing(at: now),
                     currentEnabled: policy.isEnabled,
+                    effectiveDate: allowance.nextDayBoundary(at: now),
                     onCancel: { isEditing = false },
                     onSaved: { isEditing = false }
                 )
@@ -162,7 +165,7 @@ private struct DailyAllowanceLockRow: View {
                         .accessibilityIdentifier("always-lock-edit-button")
                 }
                 if policy.isEnabled {
-                    Text(L10n.format("Today's allowance: %d min remaining", model.dailyAllowanceRemainingMinutes))
+                    Text(L10n.format("Today's allowance: %d min remaining", allowance.remainingMinutes(at: now)))
                         .font(.title3.bold().monospacedDigit()).foregroundStyle(AppTheme.navy)
                         .accessibilityIdentifier("daily-allowance-balance")
                 }
@@ -182,21 +185,25 @@ private struct DailyAllowanceLockRow: View {
     private func stateActions(_ state: DailyAllowanceAccessState) -> some View {
         switch state {
             case let .temporarilyUnlocked(grant):
-                Image("BearVisualForcedAwake")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 220)
-                    .accessibilityLabel("Bear eating honey")
-                    .accessibilityIdentifier("temporary-unlock-honey-bear")
-                Text("Temporarily unlocked")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.steel)
-                Text(L10n.format("Relocks at %@", dailyAllowanceExpiryDisplay(grant.expiresAt)))
+                if model.monitoringUpdateFailed {
+                    Text("Shield update pending.")
+                        .font(.caption).foregroundStyle(AppTheme.steel)
+                } else {
+                    Image("BearVisualForcedAwake")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 220)
+                        .accessibilityLabel("Bear eating honey")
+                        .accessibilityIdentifier("temporary-unlock-honey-bear")
+                }
+                let deadline = model.monitoringUpdateFailed ? "Unlock ends at %@" : "Relocks at %@"
+                Text(L10n.format(deadline, dailyAllowanceExpiryDisplay(grant.expiresAt)))
                     .font(.caption).foregroundStyle(AppTheme.steel)
                 Button("End temporary unlock") { Task { _ = await model.endDailyAllowanceGrant(id: grant.id) } }
                     .buttonStyle(.borderedProminent).disabled(model.isUpdatingLock)
             case .available:
                 HStack {
-                    ForEach(model.availableDailyAllowanceDurations, id: \.self) { minutes in
+                    ForEach(allowance.availableDurations(at: now), id: \.self) { minutes in
                         Button(L10n.format("%d min unlock", minutes)) { Task { _ = await model.beginDailyAllowanceGrant(minutes: minutes) } }
                             .buttonStyle(.bordered).disabled(model.isUpdatingLock)
                             .accessibilityIdentifier("daily-allowance-grant-\(minutes)")
@@ -205,7 +212,7 @@ private struct DailyAllowanceLockRow: View {
                 Text("End early to return each full unused minute.")
                     .font(.caption).foregroundStyle(AppTheme.steel)
             case .blockedByNormalLock:
-                if let grant = model.activeDailyAllowanceGrant {
+                if let grant = allowance.activeGrant(at: now) {
                     Text("Regular lock prevents access to these targets.")
                         .font(.caption).foregroundStyle(AppTheme.steel)
                     Text(L10n.format("Relocks at %@", dailyAllowanceExpiryDisplay(grant.expiresAt)))
@@ -217,6 +224,10 @@ private struct DailyAllowanceLockRow: View {
                         .font(.caption).foregroundStyle(AppTheme.steel)
                 }
             case .exhausted:
+                if allowance.remainingMinutes(at: now) > 0 {
+                    Text(L10n.format("Unlocks require at least %d min.", DailyAllowanceState.minimumGrantMinutes))
+                        .font(.caption).foregroundStyle(AppTheme.steel)
+                }
                 resetTime
             case .dayBoundaryTooClose:
                 Text("Unlock requests are closed for today.").font(.caption).foregroundStyle(AppTheme.steel)
@@ -231,7 +242,7 @@ private struct DailyAllowanceLockRow: View {
 
     @ViewBuilder
     private var resetTime: some View {
-        if let boundary = model.lockState.dailyAllowance.nextDayBoundary(at: now) {
+        if let boundary = allowance.nextDayBoundary(at: now) {
             Text(L10n.format("Resets at %@", dailyAllowanceExpiryDisplay(boundary)))
                 .font(.caption).foregroundStyle(AppTheme.steel)
         }
@@ -239,19 +250,22 @@ private struct DailyAllowanceLockRow: View {
 
     @ViewBuilder
     private var pendingChange: some View {
-        if let pending = model.lockState.dailyAllowance.pendingPolicy {
+        if let pending = allowance.upcomingPolicy(at: now) {
+            let date = pending.effectiveAt.formatted(date: .abbreviated, time: .shortened)
             Text(pending.policy.isEnabled
-                ? L10n.format("Tomorrow: daily limit %d min", pending.policy.dailyLimitMinutes)
-                : L10n.string("Tomorrow: stopped"))
+                ? L10n.format("From %@: daily limit %d min", date, pending.policy.dailyLimitMinutes)
+                : L10n.format("Stops at %@", date))
                 .font(.caption).foregroundStyle(AppTheme.steel)
-            Text(L10n.format("Tomorrow's target: %@", pending.policy.targetSelection?.displayName ?? L10n.string("No targets selected")))
+                .accessibilityIdentifier("daily-allowance-pending-policy")
+            Text(L10n.format("Scheduled target: %@", pending.policy.targetSelection?.displayName ?? L10n.string("No targets selected")))
                 .font(.caption).foregroundStyle(AppTheme.steel)
         }
     }
 
     private func statusText(_ state: DailyAllowanceAccessState) -> String {
         switch state {
-        case .temporarilyUnlocked: return L10n.string("Temporarily unlocked")
+        case .temporarilyUnlocked:
+            return model.monitoringUpdateFailed ? L10n.string("Unlock saved") : L10n.string("Temporarily unlocked")
         case .blockedByNormalLock: return L10n.string("Regular lock active")
         case .exhausted, .dayBoundaryTooClose, .available: return L10n.string("Locked")
         case .disabled: return L10n.string("Stopped")

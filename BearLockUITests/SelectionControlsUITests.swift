@@ -260,7 +260,7 @@ final class SelectionControlsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["weekday-1"].exists)
         XCTAssertTrue(app.buttons["daily-allowance-stop"].exists)
         XCTAssertTrue(app.staticTexts["daily-allowance-effective-date"].exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Today's lock remains active")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["daily-allowance-effective-date"].label.contains("Changes take effect"))
         captureScreenshot(named: "always-edit-inline")
 
         let limitPicker = app.descendants(matching: .any)["daily-allowance-edit-limit-picker"]
@@ -273,14 +273,16 @@ final class SelectionControlsUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["daily-allowance-balance"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["daily-allowance-balance"].label.contains("60 min remaining"))
-        XCTAssertTrue(app.staticTexts["Tomorrow: daily limit 30 min"].exists)
+        let pending = app.staticTexts["daily-allowance-pending-policy"]
+        XCTAssertTrue(pending.exists)
+        XCTAssertTrue(pending.label.contains("daily limit 30 min"))
         captureScreenshot(named: "always-pending-change")
 
         edit.tap()
         XCTAssertTrue(app.staticTexts["daily-allowance-inline-editor-title"].waitForExistence(timeout: 5))
         app.buttons["daily-allowance-stop"].tap()
         XCTAssertTrue(app.staticTexts["daily-allowance-balance"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Tomorrow: stopped"].exists)
+        XCTAssertTrue(pending.label.contains("Stops at"))
         XCTAssertTrue(app.buttons["daily-allowance-grant-5"].exists)
     }
 
