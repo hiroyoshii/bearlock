@@ -53,13 +53,8 @@ public struct MonitoringSchedule: Equatable, Sendable {
                   interval.start == request.occurrenceStartedAt,
                   request.wakesAt < interval.end
             else { return nil }
-            let calendar = Calendar.current
-            let components: Set<Calendar.Component> = [.era, .year, .month, .day, .hour, .minute, .second]
-            var start = calendar.dateComponents(components, from: request.wakesAt)
-            var end = calendar.dateComponents(components, from: request.wakesAt.addingTimeInterval(15 * 60))
-            start.timeZone = calendar.timeZone
-            end.timeZone = calendar.timeZone
-            return Self(name: "bearlock.wake.\(request.id.uuidString)", start: start, end: end, repeats: false)
+            return oneShotCallback(named: "bearlock.wake.\(request.id.uuidString)",
+                at: request.wakesAt, calendar: .current)
         }
     }
 

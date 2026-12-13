@@ -79,18 +79,49 @@ final class WakePolicyTests: XCTestCase {
         }.count, 1)
     }
 
+    func testRewindPreservesOneShotAndOccurrenceWake() async throws {
+        let began = date("2026-09-20T01:00:00Z")
+        let requestedAt = began.addingTimeInterval(1800)
+        let target = LockTargetSelectionRef(displayName: "Apps")
+        let single = LockRule(kind: .immediate, startsAt: began, duration: 7200, targetSelectionID: target.id)
+        let recurrence = RecurrenceRule(weekdays: [.sunday], startsAt: TimeOfDay(hour: 1, minute: 0),
+            endsAt: TimeOfDay(hour: 3, minute: 0), timeZoneIdentifier: "UTC")
+        let recurring = LockRule(recurrence: recurrence, targetSelectionID: target.id)
+        for rule in [single, recurring] {
+            let repository = WakeMemoryRepository(state: LockState(targetSelections: [target], rules: [rule]))
+            let store = LockStore(repository: repository)
+            let active = try XCTUnwrap(repository.state.activeLockForDisplay(at: requestedAt))
+            let wake = try await store.scheduleFreeWake(for: active, at: requestedAt)
+            _ = try await store.snapshot(at: began.addingTimeInterval(10800))
+
+            let beforeWake = wake.wakesAt.addingTimeInterval(-1)
+            let rewound = try await store.snapshot(at: beforeWake)
+            XCTAssertEqual(try rewound.shieldSlotDecisions(at: beforeWake).count, 1)
+            XCTAssertTrue(try rewound.shieldSlotDecisions(at: wake.wakesAt).isEmpty)
+            if rule.recurrence != nil {
+                XCTAssertEqual(try rewound.shieldSlotDecisions(at: wake.wakesAt.addingTimeInterval(7 * 86400)).count, 1)
+            }
+        }
+    }
+
     func testFreeWakeCanBeCancelledAndIsUnavailableInsideThirtyMinutes() async throws {
         let now = date("2026-09-20T01:00:00Z")
         let rule = LockRule(kind: .immediate, startsAt: now.addingTimeInterval(-60), duration: 7200,
             targetSelectionID: UUID())
-        let repository = WakeMemoryRepository(state: LockState(rules: [rule]))
+        let target = LockTargetSelectionRef(id: rule.targetSelectionID, displayName: "Apps")
+        let repository = WakeMemoryRepository(state: LockState(targetSelections: [target], rules: [rule]))
         let store = LockStore(repository: repository)
         let active = try XCTUnwrap(repository.state.activeLockForDisplay(at: now))
-        _ = try await store.scheduleFreeWake(for: active, at: now)
+        let wake = try await store.scheduleFreeWake(for: active, at: now)
         try await store.cancelFreeWake(for: active, at: now.addingTimeInterval(10))
         XCTAssertTrue(repository.state.wakeState.requests.isEmpty)
         XCTAssertEqual(repository.state.activeLockForDisplay(at: now.addingTimeInterval(10))?.endsAt, rule.single?.endsAt)
         XCTAssertEqual(repository.state.displayInterval(for: rule, at: now.addingTimeInterval(10))?.end, rule.single?.endsAt)
+
+        for _ in 0..<2 {
+            XCTAssertEqual(try repository.state.shieldSlotDecisions(at: wake.wakesAt).count, 1)
+        }
+        XCTAssertTrue(try repository.state.shieldSlotDecisions(at: active.endsAt).isEmpty)
 
         let nearEnd = rule.single!.endsAt.addingTimeInterval(-WakePolicy.freeDelay)
         do {
@@ -205,7 +236,7 @@ final class WakePolicyTests: XCTestCase {
     }
 }
 
-private final class WakeMemoryRepository: LockRepository, @unchecked Sendable {
+final class WakeMemoryRepository: LockRepository, @unchecked Sendable {
     var state: LockState
     var beforeLoad: (() -> Void)?
     init(state: LockState) { self.state = state }

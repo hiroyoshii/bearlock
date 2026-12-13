@@ -4,6 +4,29 @@ import XCTest
 final class MonitoringScheduleTests: XCTestCase {
     private let now = ISO8601DateFormatter().date(from: "2026-09-10T12:00:00Z")!
 
+    func testFractionalWakeDoesNotFireBeforeEffectiveEnd() async throws {
+        let began = ISO8601DateFormatter().date(from: "2026-09-10T11:00:00Z")!
+        let target = LockTargetSelectionRef(displayName: "Apps")
+        let rule = LockRule(kind: .immediate, startsAt: began, duration: 7200, targetSelectionID: target.id)
+        let lock = ActiveLock(id: rule.id, startedAt: began, endsAt: began.addingTimeInterval(7200),
+                              targetSelectionID: target.id)
+        for fraction in [0.75, 0] {
+            let requestedAt = began.addingTimeInterval(1800 + fraction)
+            let repository = WakeMemoryRepository(state: LockState(targetSelections: [target], rules: [rule]))
+            let store = LockStore(repository: repository)
+            let wake = try await store.scheduleFreeWake(for: lock, at: requestedAt)
+            let state = try await store.snapshot(at: requestedAt)
+            let monitor = try XCTUnwrap(MonitoringSchedule.desired(for: state, at: requestedAt)
+                .first { $0.name == "bearlock.wake.\(wake.id.uuidString)" })
+            let start = try XCTUnwrap(Calendar.current.date(from: monitor.start))
+
+            XCTAssertEqual(start.timeIntervalSince(wake.wakesAt), fraction == 0 ? 0 : 0.25, accuracy: 0.001)
+            XCTAssertEqual(try state.shieldSlotDecisions(at: wake.wakesAt.addingTimeInterval(-0.001)).count, 1)
+            XCTAssertTrue(try state.shieldSlotDecisions(at: wake.wakesAt).isEmpty)
+            XCTAssertTrue(try state.shieldSlotDecisions(at: start).isEmpty)
+        }
+    }
+
     func testRecurringRegistrationUsesWeekdayAndWallTimeWithoutAnExpiredDate() throws {
         let recurrence = RecurrenceRule(weekdays: [.thursday, .saturday], startsAt: TimeOfDay(hour: 23, minute: 0),
             endsAt: TimeOfDay(hour: 7, minute: 0), timeZoneIdentifier: "Asia/Tokyo")
