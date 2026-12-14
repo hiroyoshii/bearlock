@@ -1,0 +1,3 @@
+• Usage Limits now requires an auto-renewing monthly subscription. If you already use Usage Limits, your settings are kept and your limits pause until you subscribe. Regular locks and requests to unlock after 30 minutes remain free.
+• We’ve retired one-time purchases for custom unlock durations. Subscribers can unlock for 5, 10, or 15 minutes at a time using their daily allowance.
+• We’ve improved lock timing and made it clearer how much time remains and when scheduled changes take effect.

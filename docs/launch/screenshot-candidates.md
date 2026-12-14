@@ -1,6 +1,8 @@
 # Screenshot Candidates
 
-The current repository gallery is in `ci-screenshots/app-store-en` and `ci-screenshots/app-store-ja`. The 26 states per locale were re-captured from the current 1.4 screenshot app at 1206 × 2622; source, device and hashes are in [app-store-source.json](../../ci-screenshots/app-store-source.json). All prior gallery images in these folders were replaced. The candidates have not been uploaded to App Store Connect. Historical QA comparisons are not the current gallery.
+The 1.4 gallery is in `ci-screenshots/app-store-en` and `ci-screenshots/app-store-ja`. Source, device and hashes for the 25 retained states per locale at 1206 × 2622 are in [app-store-source.json](../../ci-screenshots/app-store-source.json).
+
+The 1.5 Bear Lock Plus subscription review attachments are available in [Japanese](../../ci-screenshots/app-store-ja/subscriptionReview.png) and [English](../../ci-screenshots/app-store-en/subscriptionReview.png). These 1320 × 2868 captures show the ¥200 monthly price from the Japanese StoreKit test storefront. Compare the production price and screen against the signed TestFlight build before submission.
 
 ## iOS 1.4 App Store / LP Candidates
 
@@ -12,7 +14,7 @@ The previous App Store gallery used five screen types in Japanese and English. T
 4. Lock confirmation: `04-confirmation.png`
 5. Active lock: `05-active-lock.png`
 
-Files: `ci-screenshots/app-store-en/` and `ci-screenshots/app-store-ja/`. The CI workflow is configured to emit these numbered filenames; no separate upload copies are kept. The IAP review attachment is separate: [Honey purchase sheet](../../ci-screenshots/app-store-ja/paidUnlockReview.png).
+Files: `ci-screenshots/app-store-en/` and `ci-screenshots/app-store-ja/`. The CI workflow emits these numbered filenames.
 
 - Additional diagnostics captures (not part of the 10 App Store screenshots): `ci-screenshots/app-store-en/diagnostics.png` and `ci-screenshots/app-store-ja/diagnostics.png`.
 

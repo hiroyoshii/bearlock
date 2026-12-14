@@ -74,12 +74,12 @@
     {
       "id": "3000",
       "localizations": [],
-      "name": "Usage Limits",
+      "name": "Bear Lock Plus",
       "subscriptions": [
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "100",
+          "displayPrice": "200",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "3001",
@@ -87,18 +87,18 @@
           "localizations": [
             {
               "description": "Daily app limits with temporary unlocks",
-              "displayName": "Usage Limits",
+              "displayName": "Bear Lock Plus",
               "locale": "en_US"
             },
             {
               "description": "毎日の使用制限と解除枠",
-              "displayName": "使用制限",
+              "displayName": "Bear Lock Plus",
               "locale": "ja"
             }
           ],
-          "productID": "com.hiyozoo.bearlock.usage-limits.monthly",
+          "productID": "com.hiyozoo.bearlock.plus.monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Usage Limits Monthly",
+          "referenceName": "Bear Lock Plus Monthly",
           "subscriptionGroupID": "3000",
           "type": "RecurringSubscription"
         }

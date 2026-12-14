@@ -8,7 +8,11 @@ struct UsageLimitsSubscriptionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Set a daily usage limit and temporarily unlock apps within it.")
+            Text(verbatim: "Bear Lock Plus")
+                .font(.title2.bold())
+                .foregroundStyle(AppTheme.navy)
+                .accessibilityAddTraits(.isHeader)
+            Text("Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes.")
                 .font(.subheadline)
             if let product = subscription.product {
                 Button {

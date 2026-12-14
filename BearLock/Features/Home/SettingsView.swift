@@ -1,6 +1,9 @@
+import StoreKit
 import SwiftUI
 
 struct SettingsView: View {
+    @State private var showsSubscriptionManagement = false
+
     var body: some View {
         List {
             Section {
@@ -20,6 +23,14 @@ struct SettingsView: View {
             Section("Data handling") {
                 Text("Selections and schedules stay on this device. No accounts, cloud sync, ads, analytics, or tracking.")
                     .font(.body)
+            }
+
+            Section("Bear Lock Plus") {
+                Button {
+                    showsSubscriptionManagement = true
+                } label: {
+                    Label("Manage subscription", systemImage: "creditcard")
+                }
             }
 
             Section("Information") {
@@ -53,6 +64,7 @@ struct SettingsView: View {
             #endif
         }
         .navigationTitle("Settings")
+        .manageSubscriptionsSheet(isPresented: $showsSubscriptionManagement)
     }
 
     private var appVersion: String {

@@ -26,35 +26,24 @@ Choose distracting apps, set a wake time, and let Bear Lock keep them asleep whi
 
 ## Description
 
-Bear Lock helps you protect focused time by scheduling app locks that resist impulsive changes. If you truly need to stop, you can request a free wake-up after 30 minutes.
+Put social media on hold while you study, or take a break from videos before bed. Choose apps, categories, and websites, then decide when to lock them.
 
-Choose the apps or categories you want to avoid, decide when the lock starts and ends, and confirm the plan. During the lock window, Bear Lock uses iOS Screen Time shields to keep those distractions outside. When the scheduled wake time arrives, access is restored automatically.
+Free regular locks
+• Start now, after a delay, at a specific date and time, or on selected weekdays.
+• See the remaining time and scheduled end of your lock.
+• If more than 30 minutes remain, you can request a free unlock in 30 minutes.
 
-Use Bear Lock for:
+Bear Lock Plus (auto-renewing monthly subscription)
+• Keep your selection locked and set a shared daily unlock allowance of 15, 30, 60, or 120 minutes.
+• Unlock for 5, 10, or 15 minutes at a time. The timer keeps running when you leave the app. End early to return each full unused minute.
+• Your allowance resets at midnight in the time zone where you set it up. Changes and stops take effect at the next reset. Any overlapping regular lock continues to apply.
 
-- Deep work sessions.
-- Study blocks.
-- Bedtime wind-down.
-- Morning routines.
-- Intentional breaks from social apps, video apps, or games.
+The monthly price is shown before purchase. Your subscription renews each month until canceled. To check or cancel your subscription, open Settings in Bear Lock and select Manage subscription. Stopping Usage Limits in Bear Lock does not cancel your subscription.
 
-Core features:
+Requires an iPhone running iOS 17 or later and Screen Time access. No Bear Lock account is required. Your selections and schedules stay on your device. There are no ads or tracking. Optional support purchases in Settings do not change your locks or subscription.
 
-- Choose apps and categories with Apple's Screen Time picker.
-- Start a lock now.
-- Schedule a lock for later.
-- Pick a fixed date and time.
-- Create recurring weekday locks.
-- See active lock status and wake time.
-- Request a free wake-up after 30 minutes.
-
-Privacy:
-
-Bear Lock MVP is local-only. There is no account, no cloud sync, no advertising, no analytics, and no tracking. App selection tokens and schedules are stored on your device.
-
-Note:
-
-Bear Lock requires Screen Time / Family Controls permission. Some system-level actions outside Bear Lock, such as changing iOS Settings or deleting the app, remain controlled by iOS.
+Terms of Use (Apple Standard EULA) https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy https://bearlock.hiyozoo.com/en/privacy/
 
 ## Keywords Draft
 
@@ -70,11 +59,11 @@ Health & Fitness
 
 ## Device Support
 
-First release: iPhone only. Use iPhone screenshots in App Store Connect.
+iPhone running iOS 17 or later.
 
 ## Age Rating Notes
 
-Bear Lock does not contain user-generated content, web browsing, gambling, or social features. It offers consumable in-app purchases and uses Screen Time permissions to restrict selected apps at the user's request.
+Bear Lock does not contain user-generated content, web browsing, gambling, or social features. It offers a monthly subscription and optional consumable support purchases and uses Screen Time permissions to restrict selected apps at the user's request.
 
 ## Privacy Nutrition Label Draft
 
@@ -98,20 +87,21 @@ Local-only data:
 
 - Screen Time selection tokens.
 - Lock schedules.
-- Wake-up requests and processed purchase identifiers.
+- Wake-up requests, daily allowance settings, temporary unlocks and verified subscription expiration.
 
 ## Review Notes
 
-Bear Lock uses Screen Time APIs for voluntary self-control app blocking. To test, grant Screen Time authorization, select at least one app or category, create a short Now lock, and open the selected app to confirm the Bear Lock shield appears.
+Bear Lock uses Screen Time for voluntary blocking. No Bear Lock login is required. On an iPhone, allow Screen Time access and select a test app. Start with no active regular lock on that app.
 
-During an active regular lock, the user can request a free wake-up after 30 minutes. Future recurring occurrences remain scheduled. Immediate wake-up purchases and wake-up tickets are no longer offered.
+1. Select Usage Limits. The screen shows the monthly price, auto-renewal information, Restore purchases, Terms of Use and Privacy Policy. In Bear Lock, Settings → Manage subscription opens Apple’s subscription management sheet.
+2. Subscribe in the review environment. Choose a 15-minute daily allowance and tap Start Usage Limits. Open the selected app to see the shield.
+3. Return to Bear Lock and choose 5 min unlock. The balance drops to 10 minutes. Open the selected app, then return and tap End temporary unlock. The shield returns and each full unused minute goes back to the allowance.
+4. To test a free regular lock, select a different app, choose Now and tap Start Lock. A free 30-minute wake-up request is available when more than 30 minutes remain.
 
-Usage Limits is a monthly subscription that includes temporary unlocks within a daily allowance. See the subscription details in [the iOS 1.4 checklist](ios-1.4-testflight-checklist.md).
+Version 1.5 replaces one-time custom unlock purchases with a monthly subscription for Usage Limits. This feature manages a shared daily budget, timed access, unused-minute returns and scheduled changes. Existing Usage Limits settings are retained and paused without a subscription. Basic blocking, scheduling and regular wake-up requests remain free. Optional support purchases grant no entitlement.
 
-## Screenshot Candidates
+## Subscription Review Notes
 
-- Setup screen.
-- Home / composer.
-- Confirmation sheet.
-- Active lock screen.
-- Settings.
+Product ID com.hiyozoo.bearlock.plus.monthly
+
+On the home screen, select a test app and open Usage Limits. Subscribe, set a daily allowance and tap Start Usage Limits. Select 5 min unlock to use the allowance without an additional purchase. End temporary unlock returns full unused minutes. Restore purchases is on the Usage Limits subscription screen. In Bear Lock, Settings → Manage subscription opens Apple’s subscription management sheet. A regular lock on the same app remains in effect.

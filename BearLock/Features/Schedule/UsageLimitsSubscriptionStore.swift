@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class UsageLimitsSubscriptionStore: ObservableObject {
-    static let productID = "com.hiyozoo.bearlock.usage-limits.monthly"
+    static let productID = "com.hiyozoo.bearlock.plus.monthly"
 
     @Published private(set) var product: Product?
     @Published private(set) var isLoading = false

@@ -300,7 +300,10 @@
 "Locks end automatically at the chosen time. If needed, you can request a free wake-up in 30 minutes." = "ロックは指定時刻に自動で終了します。必要なときは、無料で30分後の解除を予約できます。";
 "After this starts, the schedule cannot be changed. Waking early takes 30 minutes." = "開始後は予定を変更できません。早く起こすには30分かかります。";
 "Bear eating honey" = "はちみつを食べるクマ";
-"Set a daily usage limit and temporarily unlock apps within it." = "1日の使用上限を設定し、その範囲でアプリを一時解除できます。";
+"Usage Limits (Bear Lock Plus required)" = "使用制限（Bear Lock Plusが必要）";
+"Limits" = "使用制限";
+"Manage subscription" = "購読を管理";
+"Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes." = "1日の解除枠を設定して、アプリを5・10・15分ずつ一時解除できます。";
 "Subscribe for %@ per month" = "月額%@で登録";
 "Renews automatically each month." = "毎月自動で更新されます。";
 "Subscription price is unavailable." = "購読料金を読み込めませんでした。";

@@ -300,7 +300,10 @@
 "Locks end automatically at the chosen time. If needed, you can request a free wake-up in 30 minutes." = "Locks end automatically at the chosen time. If needed, you can request a free wake-up in 30 minutes.";
 "After this starts, the schedule cannot be changed. Waking early takes 30 minutes." = "After this starts, the schedule cannot be changed. Waking early takes 30 minutes.";
 "Bear eating honey" = "Bear eating honey";
-"Set a daily usage limit and temporarily unlock apps within it." = "Set a daily usage limit and temporarily unlock apps within it.";
+"Usage Limits (Bear Lock Plus required)" = "Usage Limits (Bear Lock Plus required)";
+"Limits" = "Limits";
+"Manage subscription" = "Manage subscription";
+"Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes." = "Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes.";
 "Subscribe for %@ per month" = "Subscribe for %@ per month";
 "Renews automatically each month." = "Renews automatically each month.";
 "Subscription price is unavailable." = "Subscription price is unavailable.";

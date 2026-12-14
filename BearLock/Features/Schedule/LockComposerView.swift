@@ -20,6 +20,7 @@ private enum DateRepeatMode: String, CaseIterable, Identifiable {
 
 struct LockComposerView: View {
     @EnvironmentObject private var model: BearLockAppModel
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var mode: LockComposerMode
     var allowsImmediateLock = true
@@ -51,7 +52,7 @@ struct LockComposerView: View {
                     .background(AppTheme.ice, in: RoundedRectangle(cornerRadius: 8))
             }
             modePicker
-            if mode == .always && !model.lockState.dailyAllowance.isConfigured {
+            if mode == .always && hasUsageLimitsSubscription && !model.lockState.dailyAllowance.isConfigured {
                 Text("Always lock every day and temporarily unlock within your daily allowance. Changes and stopping take effect tomorrow.")
                     .font(.caption).foregroundStyle(AppTheme.steel)
                     .accessibilityIdentifier("daily-allowance-overview")
@@ -179,19 +180,41 @@ struct LockComposerView: View {
     }
 
     @ViewBuilder private var modePicker: some View {
+        let requiresPlus = !hasUsageLimitsSubscription
         let picker = Picker("Start", selection: $mode) {
             ForEach(LockComposerMode.allCases) { option in
-                Text(LocalizedStringKey(option.displayTitle))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .accessibilityLabel(Text(LocalizedStringKey(option.rawValue)))
-                    .tag(option)
+                let isPaidMode = option == .always && requiresPlus
+                Group {
+                    if isPaidMode && !dynamicTypeSize.isAccessibilitySize, let image = paidModeLabel {
+                        Image(uiImage: image)
+                            .renderingMode(.original)
+                    } else {
+                        Text(LocalizedStringKey(option.displayTitle))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                    }
+                }
+                .accessibilityLabel(Text(isPaidMode ? "Usage Limits (Bear Lock Plus required)" : LocalizedStringKey(option.rawValue)))
+                .tag(option)
             }
         }
         .tint(AppTheme.navy)
         .accessibilityIdentifier("lock-composer-mode-picker")
         if dynamicTypeSize.isAccessibilitySize { picker.pickerStyle(.menu).frame(minHeight: 44) }
         else { picker.pickerStyle(.segmented).frame(minHeight: 44) }
+    }
+
+    private var paidModeLabel: UIImage? {
+        // Native segments display a title or an image. Render the icon and title as one image.
+        let label = HStack(spacing: 3) {
+            Image(systemName: "tag.fill")
+            Text("Limits")
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(mode == .always ? AppTheme.snow : AppTheme.navy)
+        let renderer = ImageRenderer(content: label)
+        renderer.scale = displayScale
+        return renderer.uiImage
     }
 
     private var delayControl: some View {

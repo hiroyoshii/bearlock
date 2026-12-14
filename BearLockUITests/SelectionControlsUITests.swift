@@ -227,11 +227,14 @@ final class SelectionControlsUITests: XCTestCase {
 
     func testUsageLimitsRequiresSubscriptionBeforeSetup() throws {
         let app = launchApprovedSeededApp(extraArguments: ["--ui-testing-unsubscribed", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
-        selectComposerMode("Usage Limits", in: app)
+        selectComposerMode("Usage Limits (Bear Lock Plus required)", in: app)
+        XCTAssertTrue(app.staticTexts["Bear Lock Plus"].exists)
         XCTAssertTrue(app.buttons["Restore purchases"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Start Usage Limits"].exists)
         selectComposerMode("Now", in: app)
         XCTAssertTrue(app.buttons["Start Lock"].exists)
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Manage subscription"].waitForExistence(timeout: 5))
     }
 
     func testAlwaysLockEditSchedulesChangesAndStopForTomorrow() throws {
