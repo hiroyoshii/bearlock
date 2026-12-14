@@ -41,8 +41,12 @@ struct ManagedSettingsShieldController: ShieldControlling {
         // Older systems cannot enumerate stores. Saved rules still identify stores
         // that may need clearing after a missed end callback.
         let knownNames = existingStoreNames ?? Set(state.rules.flatMap(\.shieldStoreNames))
-        let names = state.shieldStoreNames(at: date).union(knownNames)
-        try reconcile(state: state, at: date, storeNames: names, write: write)
+        let desired = state.shieldStoreNames(at: date)
+        // Historical stores can only be cleared. Avoid searching all rules again for each one.
+        defer {
+            for name in knownNames.subtracting(desired) { write(name, nil) }
+        }
+        try reconcile(state: state, at: date, storeNames: desired, write: write)
     }
 
     private func reconcile(state: LockState, at date: Date, storeNames: Set<String>,
