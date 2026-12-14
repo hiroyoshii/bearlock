@@ -104,9 +104,9 @@ public actor LockStore {
     }
 
     /// Serialize the fresh read and OS registration with app mutations.
-    public func synchronizeMonitoring(_ synchronize: @Sendable (LockState, Date) throws -> Void) throws {
+    public func synchronizeMonitoring<T: Sendable>(_ synchronize: @Sendable (LockState, Date) throws -> T) throws -> T {
         let state = try repository.load()
-        try synchronize(state, Date())
+        return try synchronize(state, Date())
     }
 
     public func prepareDailyAllowanceGrant(minutes: Int, at now: Date? = nil, calendar: Calendar = .current) throws -> (state: LockState, grant: DailyAllowanceGrant, preparedAt: Date) {

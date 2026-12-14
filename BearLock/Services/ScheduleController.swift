@@ -4,7 +4,7 @@ import Foundation
 import ManagedSettings
 
 protocol ScheduleControlling: Sendable {
-    func synchronize(_ state: LockState, at now: Date) throws
+    func synchronize(_ state: LockState, at now: Date) throws -> String?
     func register(_ schedule: MonitoringSchedule) throws -> Bool
     func stopMonitoring(_ name: String) throws
 }
@@ -12,13 +12,13 @@ protocol ScheduleControlling: Sendable {
 struct DeviceActivityScheduleController: ScheduleControlling, @unchecked Sendable {
     private let center = DeviceActivityCenter()
 
-    func synchronize(_ state: LockState, at now: Date) throws {
+    func synchronize(_ state: LockState, at now: Date) throws -> String? {
         let existing = center.activities.compactMap { name -> MonitoringSchedule? in
             guard let schedule = center.schedule(for: name) else { return nil }
             return MonitoringSchedule(name: name.rawValue, start: schedule.intervalStart,
                 end: schedule.intervalEnd, repeats: schedule.repeats)
         }
-        try MonitoringSchedule.synchronize(desired: MonitoringSchedule.desired(for: state, at: now), existing: existing,
+        return try MonitoringSchedule.synchronize(state: state, at: now, existing: existing,
             start: startMonitoring, stop: stopAndClear)
     }
 

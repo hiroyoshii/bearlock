@@ -245,11 +245,12 @@ final class BearLockAppModel: ObservableObject {
     private func synchronizeAndReconcile(isRefresh: Bool = false) async -> Bool {
         guard await reloadState() else { return false }
         if isRefresh && (isCreatingLock || isUpdatingLock || isHandlingWake) { return false }
+        var pendingGrantStop: String?
         var reflected = authorizationStatus == .approved
         do {
             if authorizationStatus == .approved {
                 let schedule = scheduleController
-                try await lockStore.synchronizeMonitoring { try schedule.synchronize($0, at: $1) }
+                pendingGrantStop = try await lockStore.synchronizeMonitoring { try schedule.synchronize($0, at: $1) }
                 monitoringUpdateFailed = false
             }
         } catch {
@@ -260,6 +261,7 @@ final class BearLockAppModel: ObservableObject {
         do {
             let now = Date()
             try shieldController.reconcile(state: lockState, at: now)
+            if let pendingGrantStop { try scheduleController.stopMonitoring(pendingGrantStop) }
             diagnostics.record("Lock.reconcile", detail: "now=\(now.ISO8601Format())")
         } catch {
             reflected = false

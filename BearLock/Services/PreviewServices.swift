@@ -46,7 +46,7 @@ struct NoopShieldController: ShieldControlling {
 }
 
 struct NoopScheduleController: ScheduleControlling {
-    func synchronize(_ state: LockState, at now: Date) throws {}
+    func synchronize(_ state: LockState, at now: Date) throws -> String? { nil }
     func register(_ schedule: MonitoringSchedule) throws -> Bool { true }
     func stopMonitoring(_ name: String) throws {}
 }
@@ -67,10 +67,11 @@ struct UITestingScheduleController: ScheduleControlling {
         return true
     }
     func stopMonitoring(_ name: String) throws {}
-    func synchronize(_ state: LockState, at now: Date) throws {
+    func synchronize(_ state: LockState, at now: Date) throws -> String? {
         if ProcessInfo.processInfo.arguments.contains("--ui-testing-monitoring-failure") {
             throw CocoaError(.fileReadUnknown)
         }
+        return nil
     }
 }
 struct UITestingLockRepository: LockRepository {

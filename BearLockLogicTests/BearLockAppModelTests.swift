@@ -132,6 +132,31 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertFalse(h.model.isUpdatingLock)
     }
 
+    func testEarlyEndKeepsExpiryUntilRelockSucceeds() async throws {
+        let h = try Harness()
+        let target = LockTargetSelectionRef(tokenData: Data([1]))
+        let now = Date()
+        let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 10, expiresAt: now.addingTimeInterval(480))
+        h.repository.state.dailyAllowance = DailyAllowanceState(
+            currentPolicy: DailyAllowancePolicy(isEnabled: true, targetSelection: target),
+            usageDayStart: Calendar.current.startOfDay(for: now), consumedMinutes: 10,
+            grant: grant, subscriptionExpiresAt: .distantFuture)
+        await h.model.refresh()
+        XCTAssertTrue(h.schedule.monitors.contains { $0.name == grant.monitoringName })
+        h.shield.fail = true
+        let outcome = await h.model.endDailyAllowanceGrant(id: grant.id)
+        XCTAssertEqual(outcome, .savedNeedsReflection)
+        let saved = h.repository.state.dailyAllowance
+        XCTAssertNil(saved.activeGrant(at: Date()))
+        await h.model.refresh()
+        XCTAssertTrue(h.schedule.monitors.contains { $0.name == grant.monitoringName })
+        h.shield.fail = false
+        await h.model.refresh()
+        XCTAssertEqual(h.shield.selections, [target])
+        XCTAssertFalse(h.schedule.monitors.contains { $0.name == grant.monitoringName })
+        XCTAssertEqual(h.repository.state.dailyAllowance, saved)
+    }
+
     func testSubscriptionSaveFailurePreservesTheCurrentEntitlement() async throws {
         let h = try Harness()
         let expiry = Date().addingTimeInterval(3600)
@@ -806,6 +831,7 @@ private final class Harness {
 private enum TestFailure: Error { case unavailable }
 private final class TestScheduleController: ScheduleControlling, @unchecked Sendable {
     var fail = false
+    var monitors: [MonitoringSchedule] = []
     var registerReturnsFalse = false
     var rules: [LockRule] = []
     var calls = 0
@@ -817,11 +843,19 @@ private final class TestScheduleController: ScheduleControlling, @unchecked Send
         if registerReturnsFalse { return false }
         return true
     }
-    func stopMonitoring(_ name: String) throws { stoppedNames.append(name) }
-    func synchronize(_ state: LockState, at now: Date) throws {
+    func stopMonitoring(_ name: String) throws {
+        stoppedNames.append(name)
+        monitors.removeAll { $0.name == name }
+    }
+    func synchronize(_ state: LockState, at now: Date) throws -> String? {
         calls += 1
         if fail { throw TestFailure.unavailable }
         self.rules = state.rules
+        return try MonitoringSchedule.synchronize(state: state, at: now, existing: monitors,
+            start: { schedule in
+                self.monitors.removeAll { $0.name == schedule.name }
+                self.monitors.append(schedule)
+            }, stop: { name in self.monitors.removeAll { $0.name == name } })
     }
 }
 private final class TestShieldController: ShieldControlling, @unchecked Sendable {

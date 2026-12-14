@@ -96,6 +96,22 @@ public struct MonitoringSchedule: Equatable, Sendable {
         }
     }
 
+    /// The caller stops the last grant monitor only after successfully restoring shields.
+    public static func synchronize(
+        state: LockState, at now: Date, existing: [Self],
+        start: (Self) throws -> Void, stop: (String) throws -> Void
+    ) throws -> String? {
+        var pendingStop: String?
+        try synchronize(desired: desired(for: state, at: now), existing: existing, start: start) { name in
+            if name == state.dailyAllowance.grant?.monitoringName {
+                pendingStop = name
+            } else {
+                try stop(name)
+            }
+        }
+        return pendingStop
+    }
+
     /// Retry derives the missing work from the saved rules and OS registrations.
     /// Attempt independent registrations even if one fails; surface the first error.
     public static func synchronize(
