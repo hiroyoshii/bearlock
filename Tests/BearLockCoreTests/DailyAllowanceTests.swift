@@ -31,6 +31,40 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertEqual(allowance.availableDurations(at: now, calendar: calendar), [5])
     }
 
+    func testCustomUnlockUsesOnlyTheRemainingAllowance() throws {
+        let now = date("2026-11-14T12:00:00Z")
+        var allowance = configuredAllowance(limit: 60, at: now)
+        allowance.consumedMinutes = 15
+        allowance.usageDayStart = calendar.startOfDay(for: now)
+
+        XCTAssertThrowsError(try allowance.beginGrant(minutes: 46, at: now, calendar: calendar)) {
+            XCTAssertEqual($0 as? DailyAllowanceError, .insufficientMinutes)
+        }
+        XCTAssertThrowsError(try allowance.beginGrant(minutes: 4, at: now, calendar: calendar)) {
+            XCTAssertEqual($0 as? DailyAllowanceError, .invalidDuration)
+        }
+        XCTAssertEqual(allowance.remainingMinutes(at: now, calendar: calendar), 45)
+
+        let grant = try allowance.beginGrant(minutes: 45, at: now, calendar: calendar)
+        XCTAssertEqual(grant.expiresAt, now.addingTimeInterval(45 * 60))
+        XCTAssertEqual(allowance.remainingMinutes(at: now, calendar: calendar), 0)
+
+        let end = now.addingTimeInterval(20 * 60)
+        try allowance.endGrant(id: grant.id, at: end, calendar: calendar)
+        XCTAssertEqual(allowance.remainingMinutes(at: end, calendar: calendar), 25)
+    }
+
+    func testCustomUnlockCannotExtendPastTheDailyReset() throws {
+        let now = date("2026-11-14T23:32:00Z")
+        var allowance = configuredAllowance(limit: 60, at: now)
+
+        XCTAssertThrowsError(try allowance.beginGrant(minutes: 29, at: now, calendar: calendar)) {
+            XCTAssertEqual($0 as? DailyAllowanceError, .insufficientMinutes)
+        }
+        let grant = try allowance.beginGrant(minutes: 28, at: now, calendar: calendar)
+        XCTAssertEqual(grant.expiresAt, date("2026-11-15T00:00:00Z"))
+    }
+
     func testLastGrantRemainsActiveAtZeroBalanceAndCannotBeStartedAgain() throws {
         let now = date("2026-11-14T12:00:00Z")
         var allowance = configuredAllowance(limit: 5, at: now)

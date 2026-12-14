@@ -293,6 +293,10 @@
 "Locked" = "Locked";
 "Not configured" = "Not configured";
 "%d min unlock" = "%d min unlock";
+"Choose unlock duration" = "Choose unlock duration";
+"Unlock" = "Unlock";
+"You can unlock for up to %d min today." = "You can unlock for up to %d min today.";
+"Could not start a temporary unlock. Check the remaining allowance and try again." = "Could not start a temporary unlock. Check the remaining allowance and try again.";
 "Cannot start now while a lock is active." = "Cannot start now while a lock is active.";
 "Could not start the allowance. Try again." = "Could not start the allowance. Try again.";
 "Date mode" = "Date";
@@ -303,7 +307,7 @@
 "Usage Limits (Bear Lock Plus required)" = "Usage Limits (Bear Lock Plus required)";
 "Limits" = "Limits";
 "Manage subscription" = "Manage subscription";
-"Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes." = "Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes.";
+"Set a daily unlock allowance and choose how long to temporarily unlock apps within it." = "Set a daily unlock allowance and choose how long to temporarily unlock apps within it.";
 "Subscribe for %@ per month" = "Subscribe for %@ per month";
 "Renews automatically each month." = "Renews automatically each month.";
 "Subscription price is unavailable." = "Subscription price is unavailable.";

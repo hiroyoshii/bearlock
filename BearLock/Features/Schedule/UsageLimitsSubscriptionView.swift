@@ -12,7 +12,7 @@ struct UsageLimitsSubscriptionView: View {
                 .font(.title2.bold())
                 .foregroundStyle(AppTheme.navy)
                 .accessibilityAddTraits(.isHeader)
-            Text("Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes.")
+            Text("Set a daily unlock allowance and choose how long to temporarily unlock apps within it.")
                 .font(.subheadline)
             if let product = subscription.product {
                 Button {

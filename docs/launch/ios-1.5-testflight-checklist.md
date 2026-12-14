@@ -45,7 +45,7 @@ The local StoreKit configuration is for simulator purchase tests. App Store Conn
 
 - [ ] Upload the intended build with the iOS TestFlight Upload workflow, wait for processing, and install from an internal group.
 - [ ] Check the Japanese storefront price, subscribed and unsubscribed setup, purchase cancellation, pending approval, and restore after reinstall.
-- [ ] Verify that the 5/10/15-minute temporary unlocks consume the daily allowance with no separate purchase. Check that the honey bear appears during the unlock and that ending early relocks the apps and returns each unused full minute.
+- [ ] Verify that the 5/10/15-minute shortcuts and custom durations consume the daily allowance with no separate purchase. Check that custom durations cannot exceed the remaining allowance or extend past the daily reset. Check that the honey bear appears during the unlock and that ending early relocks the apps and returns each unused full minute.
 - [ ] Verify that a matching normal lock continues to block access during a usage-limit unlock, and that an exhausted allowance resets at midnight.
 - [ ] Verify renewal, the expiry callback with the app closed, and recovery on reopening after renewal. Expiry pauses the usage-limit shield and keeps its settings and normal locks. The extension uses the last expiration date verified by the app.
 - [ ] Compare the listing screenshots with TestFlight. Upload the matching screenshots, both localized descriptions and release notes, confirm age rating, privacy answers and review contact details, then save the review draft. Submit only after the outstanding checks are resolved.

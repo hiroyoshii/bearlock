@@ -237,6 +237,25 @@ final class SelectionControlsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Manage subscription"].waitForExistence(timeout: 5))
     }
 
+    func testCustomUnlockConsumesSelectedMinutes() throws {
+        let app = launchApprovedSeededApp(extraArguments: ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
+        selectComposerMode("Usage Limits", in: app)
+        app.buttons["Start Usage Limits"].tap()
+        let customUnlock = app.buttons["daily-allowance-custom-unlock"]
+        scrollToButton(customUnlock, in: app)
+        customUnlock.tap()
+
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        wheel.adjust(toPickerWheelValue: "30 min")
+        app.buttons["Unlock"].tap()
+
+        let balance = app.staticTexts["daily-allowance-balance"]
+        XCTAssertTrue(balance.waitForExistence(timeout: 5))
+        XCTAssertTrue(balance.label.contains("30 min remaining"))
+        XCTAssertTrue(app.buttons["End temporary unlock"].exists)
+    }
+
     func testAlwaysLockEditSchedulesChangesAndStopForTomorrow() throws {
         let app = launchApprovedSeededApp(extraArguments: ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
         selectComposerMode("Usage Limits", in: app)

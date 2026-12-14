@@ -131,6 +131,7 @@ struct ScheduledLockListView: View {
 private struct DailyAllowanceLockRow: View {
     @EnvironmentObject private var model: BearLockAppModel
     @State private var isEditing = false
+    @State private var isChoosingUnlockDuration = false
     let now: Date
 
     private var allowance: DailyAllowanceState { model.lockState.dailyAllowance }
@@ -178,7 +179,9 @@ private struct DailyAllowanceLockRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(AppTheme.snow, in: RoundedRectangle(cornerRadius: 8))
-
+        .sheet(isPresented: $isChoosingUnlockDuration) {
+            DailyAllowanceDurationSheet(maximumMinutes: allowance.maximumGrantMinutes(at: Date()))
+        }
     }
 
     @ViewBuilder
@@ -208,6 +211,12 @@ private struct DailyAllowanceLockRow: View {
                             .buttonStyle(.bordered).disabled(model.isUpdatingLock)
                             .accessibilityIdentifier("daily-allowance-grant-\(minutes)")
                     }
+                }
+                if allowance.maximumGrantMinutes(at: now) > DailyAllowanceState.minimumGrantMinutes {
+                    Button("Choose unlock duration") { isChoosingUnlockDuration = true }
+                        .buttonStyle(.bordered)
+                        .disabled(model.isUpdatingLock)
+                        .accessibilityIdentifier("daily-allowance-custom-unlock")
                 }
                 Text("End early to return each full unused minute.")
                     .font(.caption).foregroundStyle(AppTheme.steel)
@@ -272,6 +281,54 @@ private struct DailyAllowanceLockRow: View {
         case .notConfigured: return L10n.string("Not configured")
         case .subscriptionRequired: return L10n.string("Subscription required")
         }
+    }
+}
+
+private struct DailyAllowanceDurationSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: BearLockAppModel
+    @State private var minutes = DailyAllowanceState.minimumGrantMinutes
+    @State private var rejected = false
+    let maximumMinutes: Int
+
+    var body: some View {
+        let minimum = DailyAllowanceState.minimumGrantMinutes
+        NavigationStack {
+            Form {
+                if maximumMinutes >= minimum {
+                    Picker("Duration", selection: $minutes) {
+                        ForEach(minimum...maximumMinutes, id: \.self) { duration in
+                            Text(L10n.format("%d min", duration)).tag(duration)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    Text(L10n.format("You can unlock for up to %d min today.", maximumMinutes))
+                        .font(.footnote)
+                }
+                if maximumMinutes < minimum || rejected {
+                    Text("Could not start a temporary unlock. Check the remaining allowance and try again.")
+                        .font(.footnote)
+                }
+            }
+            .navigationTitle("Choose unlock duration")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Unlock") {
+                        Task {
+                            let outcome = await model.beginDailyAllowanceGrant(minutes: minutes)
+                            if outcome.isSaved { dismiss() }
+                            else { rejected = true }
+                        }
+                    }
+                    .disabled(minutes > maximumMinutes || model.isUpdatingLock)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

@@ -166,16 +166,20 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
     }
 
     public func availableDurations(at date: Date, calendar: Calendar = .current) -> [Int] {
+        let maximum = maximumGrantMinutes(at: date, calendar: calendar)
+        return Self.allowanceDurations.filter { $0 <= maximum }
+    }
+
+    public func maximumGrantMinutes(at date: Date, calendar: Calendar = .current) -> Int {
         let policy = policy(at: date, calendar: calendar)
         guard policy.isEnabled,
               policy.targetSelection?.tokenData != nil,
               activeGrant(at: date) == nil,
               let dayEnd = nextDayBoundary(at: date, calendar: calendar)
-        else { return [] }
+        else { return 0 }
 
         let untilBoundary = max(0, Int(dayEnd.timeIntervalSince(date) / 60))
-        let maximum = min(remainingMinutes(at: date, calendar: calendar), untilBoundary)
-        return Self.allowanceDurations.filter { $0 <= maximum }
+        return min(remainingMinutes(at: date, calendar: calendar), untilBoundary)
     }
 
     public mutating func configure(_ policy: DailyAllowancePolicy, at date: Date, calendar: Calendar = .current) throws {
@@ -205,9 +209,9 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
         at date: Date,
         calendar: Calendar = .current
     ) throws -> DailyAllowanceGrant {
-        guard Self.allowanceDurations.contains(minutes) else { throw DailyAllowanceError.invalidDuration }
+        guard minutes >= Self.minimumGrantMinutes else { throw DailyAllowanceError.invalidDuration }
         guard activeGrant(at: date) == nil else { throw DailyAllowanceError.grantAlreadyActive }
-        guard availableDurations(at: date, calendar: calendar).contains(minutes) else {
+        guard minutes <= maximumGrantMinutes(at: date, calendar: calendar) else {
             let policy = policy(at: date, calendar: calendar)
             guard policy.isEnabled, policy.targetSelection?.tokenData != nil else {
                 throw DailyAllowanceError.notAvailableToday

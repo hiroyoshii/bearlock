@@ -35,7 +35,7 @@ Free regular locks
 
 Bear Lock Plus (auto-renewing monthly subscription)
 • Keep your selection locked and set a shared daily unlock allowance of 15, 30, 60, or 120 minutes.
-• Unlock for 5, 10, or 15 minutes at a time. The timer keeps running when you leave the app. End early to return each full unused minute.
+• Choose a 5-, 10-, or 15-minute shortcut, or set a custom unlock duration within your remaining daily allowance. The timer keeps running when you leave the app. End early to return each full unused minute.
 • Your allowance resets at midnight in the time zone where you set it up. Changes and stops take effect at the next reset. Any overlapping regular lock continues to apply.
 
 The monthly price is shown before purchase. Your subscription renews each month until canceled. To check or cancel your subscription, open Settings in Bear Lock and select Manage subscription. Stopping Usage Limits in Bear Lock does not cancel your subscription.

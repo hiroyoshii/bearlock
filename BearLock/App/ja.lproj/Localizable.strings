@@ -293,6 +293,10 @@
 "Locked" = "ロック中";
 "Not configured" = "未設定";
 "%d min unlock" = "%d分解除";
+"Choose unlock duration" = "解除時間を指定";
+"Unlock" = "解除する";
+"You can unlock for up to %d min today." = "今日の一時解除は最大%d分です。";
+"Could not start a temporary unlock. Check the remaining allowance and try again." = "一時解除できませんでした。残りの解除枠を確認して、もう一度お試しください。";
 "Cannot start now while a lock is active." = "ロック実行中は、今すぐ開始できません。";
 "Could not start the allowance. Try again." = "利用枠を開始できませんでした。もう一度お試しください。";
 "Date mode" = "日時指定";
@@ -303,7 +307,7 @@
 "Usage Limits (Bear Lock Plus required)" = "使用制限（Bear Lock Plusが必要）";
 "Limits" = "使用制限";
 "Manage subscription" = "購読を管理";
-"Set a daily unlock allowance and temporarily unlock apps for 5, 10, or 15 minutes." = "1日の解除枠を設定して、アプリを5・10・15分ずつ一時解除できます。";
+"Set a daily unlock allowance and choose how long to temporarily unlock apps within it." = "1日の解除枠を設定して、残りの枠内で一時解除する時間を選べます。";
 "Subscribe for %@ per month" = "月額%@で登録";
 "Renews automatically each month." = "毎月自動で更新されます。";
 "Subscription price is unavailable." = "購読料金を読み込めませんでした。";
