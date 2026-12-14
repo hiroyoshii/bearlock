@@ -26,7 +26,7 @@
 "Repeating locks must last at least %d min." = "Repeating locks must last at least %d min.";
 "Debug safety limit: lock duration is max %d min." = "Debug safety limit: lock duration is max %d min.";
 "Debug safety limit: max %d min" = "Debug safety limit: max %d min";
-"Debug safety: max %d min" = "Debug safety: max %d min";
+"Debug limits: single %d min, repeat %d min" = "Debug limits: single %d min, repeat %d min";
 "Delete scheduled lock" = "Delete scheduled lock";
 "Denied" = "Denied";
 "Diagnostics" = "Diagnostics";

@@ -451,9 +451,13 @@ final class BearLockAppModelTests: XCTestCase {
 
         let edit = await h.model.updateRecurringRule(rule, recurrence: daytime, enabled: true)
         let creation = await h.model.createLock(.recurring(recurrence: overnight, targetSelectionID: h.target.id))
-        let expected: OperationOutcome = BearLockSafetyPolicy.maximumDuration == nil ? .saved : .rejected
-        XCTAssertEqual(edit, expected)
-        XCTAssertEqual(creation, expected)
+        XCTAssertEqual(edit, .saved)
+        XCTAssertEqual(creation, .saved)
+        if BearLockSafetyPolicy.maximumDuration != nil {
+            let longer = repeatTomorrow(from: daytime.startsAt, to: TimeOfDay(hour: 11, minute: 16))
+            XCTAssertThrowsError(try BearLockSafetyPolicy.validateRecurring(longer, enabled: true))
+            XCTAssertThrowsError(try BearLockSafetyPolicy.validateDuration(6 * 60))
+        }
     }
 
     private func repeatTomorrow(from start: TimeOfDay, to end: TimeOfDay) -> RecurrenceRule {

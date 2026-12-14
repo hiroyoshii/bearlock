@@ -14,9 +14,13 @@ enum BearLockSafetyPolicy {
         #endif
     }
 
+    static var maximumRepeatDuration: TimeInterval? {
+        maximumDuration.map { max($0, TimeInterval(MonitoringSchedule.minimumIntervalMinutes * 60)) }
+    }
+
     static var diagnosticsText: String {
-        if let maximumDuration {
-            return L10n.format("Debug safety: max %d min", Int(maximumDuration / 60))
+        if let maximumDuration, let maximumRepeatDuration {
+            return L10n.format("Debug limits: single %d min, repeat %d min", Int(maximumDuration / 60), Int(maximumRepeatDuration / 60))
         }
         return L10n.string("Uses selected schedule")
     }
@@ -36,7 +40,9 @@ enum BearLockSafetyPolicy {
         guard recurrence.duration >= TimeInterval(minimum * 60) else {
             throw BearLockSafetyError.repeatTooShort(minimumMinutes: minimum)
         }
-        try validateDuration(recurrence.duration)
+        if let maximumRepeatDuration, recurrence.duration > maximumRepeatDuration {
+            throw BearLockSafetyError.durationTooLong(maximumMinutes: Int(maximumRepeatDuration / 60))
+        }
     }
 
     static func validateDuration(_ duration: TimeInterval) throws {

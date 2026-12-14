@@ -26,7 +26,12 @@ struct LockComposerView: View {
     var startsWithWeekdays = false
 
     @State private var delayMinutes = 30.0
-    @State private var durationMinutes = 120.0
+    @State private var selectedMinutes = 120.0
+    private var isRepeating: Bool { mode == .fixedDateTime && repeatMode == .weekdays }
+    private var debugLimit: TimeInterval? {
+        isRepeating ? BearLockSafetyPolicy.maximumRepeatDuration : BearLockSafetyPolicy.maximumDuration
+    }
+    private var durationMinutes: Double { debugLimit.map { $0 / 60 } ?? selectedMinutes }
     @State private var fixedStart = Date().addingTimeInterval(30 * 60)
     @State private var repeatMode: DateRepeatMode = .none
     @State private var recurringStart = DateComponents(hour: 23, minute: 0)
@@ -117,7 +122,6 @@ struct LockComposerView: View {
         .padding(16)
         .background(AppTheme.snow, in: RoundedRectangle(cornerRadius: 8))
         .onAppear {
-            applySafetyDefaults()
             if startsWithWeekdays { repeatMode = .weekdays }
         }
         .sheet(item: confirmationBinding) { details in
@@ -166,8 +170,12 @@ struct LockComposerView: View {
         }
     }
 
-    private var durationControl: some View {
-        DurationPickerControl(minutes: $durationMinutes, minimumMinutes: minimumDurationMinutes, maximumMinutes: maximumDurationMinutes)
+    @ViewBuilder private var durationControl: some View {
+        if debugLimit != nil {
+            LabeledContent("Duration", value: L10n.format("%d min", Int(durationMinutes)))
+        } else {
+            DurationPickerControl(minutes: $selectedMinutes, minimumMinutes: Double(MonitoringSchedule.minimumIntervalMinutes), maximumMinutes: 720)
+        }
     }
 
     @ViewBuilder private var modePicker: some View {
@@ -231,8 +239,6 @@ struct LockComposerView: View {
         if mode == .fixedDateTime && repeatMode == .weekdays && selectedWeekdays.isEmpty { return false }
         return (try? BearLockSafetyPolicy.validate(makeRequest())) != nil
     }
-    private var minimumDurationMinutes: Double { BearLockSafetyPolicy.maximumDuration == nil ? 15 : 5 }
-    private var maximumDurationMinutes: Double { BearLockSafetyPolicy.maximumDuration.map { max(5, $0 / 60) } ?? 720 }
     private var safetyLimitText: String? {
         if mode == .fixedDateTime && repeatMode == .weekdays {
             do {
@@ -241,7 +247,7 @@ struct LockComposerView: View {
                 return error.localizedDescription
             }
         }
-        guard let maximumDuration = BearLockSafetyPolicy.maximumDuration else { return nil }
+        guard let maximumDuration = debugLimit else { return nil }
         return L10n.format("Debug safety limit: max %d min", Int(maximumDuration / 60))
     }
 
@@ -279,11 +285,6 @@ struct LockComposerView: View {
         let endDate = date(from: recurringStart).addingTimeInterval(durationMinutes * 60)
         let end = Calendar.current.dateComponents([.hour, .minute], from: endDate)
         return RecurrenceRule(weekdays: selectedWeekdays, startsAt: startsAt, endsAt: TimeOfDay(hour: end.hour ?? 0, minute: end.minute ?? 0))
-    }
-
-    private func applySafetyDefaults() {
-        guard BearLockSafetyPolicy.maximumDuration != nil else { return }
-        durationMinutes = min(durationMinutes, maximumDurationMinutes)
     }
 
     private func saveAlwaysPolicy() async {
