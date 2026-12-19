@@ -320,3 +320,12 @@
 "Could not restore purchases." = "購入を復元できませんでした。";
 "Subscription required" = "購読が必要です";
 "A subscription is required to use usage limits." = "使用制限を利用するには購読が必要です。";
+"Usage limit diagnostics" = "使用制限の診断記録";
+"Usage limits are paused until your subscription is verified." = "購読を確認できるまで、使用制限を一時停止しています。";
+"Repair locks" = "ロックの修復";
+"The subscription change could not be saved. Usage limits may return. Retry in Repair locks." = "購読状況を保存できませんでした。使用制限が再適用されることがあります。「ロックの修復」から再試行してください。";
+"Unlock your device after restarting, then retry. If blocking persists, turn off Bear Lock access in Settings > Screen Time. You will need to select targets again." = "再起動後は端末のロックを解除してから再試行してください。遮断が残る場合は「設定」→「スクリーンタイム」でBear Lockの許可をオフにしてください。再許可後に対象の再選択が必要です。";
+"Reset damaged lock data" = "破損したロックデータを初期化";
+"This removes all Bear Lock targets, schedules and usage limits. Your subscription will continue." = "Bear Lockの対象・予定・使用制限をすべて削除します。購読は解約されません。";
+"Check the date and time on this device. Retry reapplies your saved rules without changing them." = "端末の日時を確認してください。再試行すると、保存済みの設定を変更せずに再適用します。";
+"Some targets cannot be blocked. Select them again in Repair locks." = "一部の対象を遮断できません。「ロックの修復」から選び直してください。";

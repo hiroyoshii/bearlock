@@ -32,10 +32,19 @@ final class UsageLimitsSubscriptionStore: ObservableObject {
     func observeTransactions(save: @escaping SaveEntitlement) async {
         // Start listening before processing purchases interrupted by a previous launch.
         async let unfinished: Void = finishUnfinished(save: save)
+        async let changes: Void = observeRenewalChanges(save: save)
         for await result in StoreKit.Transaction.updates {
             _ = await apply(result, save: save)
         }
-        _ = await unfinished
+        _ = await (unfinished, changes)
+    }
+
+    private func observeRenewalChanges(save: @escaping SaveEntitlement) async {
+        for await status in Product.SubscriptionInfo.Status.updates {
+            guard case let .verified(transaction) = status.transaction,
+                  transaction.productID == Self.productID else { continue }
+            await refreshEntitlement(save: save)
+        }
     }
 
     private func finishUnfinished(save: @escaping SaveEntitlement) async {
@@ -62,15 +71,34 @@ final class UsageLimitsSubscriptionStore: ObservableObject {
             guard case let .verified(transaction) = result else { return false }
             guard transaction.revocationDate == nil, !transaction.isUpgraded else { continue }
 
+            let status = await transaction.subscriptionStatus
             var entitlementExpiry = transaction.expirationDate
-            if let date = entitlementExpiry, date <= Date(),
-               let status = await transaction.subscriptionStatus,
-               status.state == .inGracePeriod,
-               case let .verified(renewal) = status.renewalInfo {
-                entitlementExpiry = renewal.gracePeriodExpirationDate
+            if let status {
+                guard case let .verified(current) = status.transaction, current.id == transaction.id else { return false }
+                switch status.state {
+                case .expired, .revoked, .inBillingRetryPeriod:
+                    continue
+                case .inGracePeriod:
+                    guard case let .verified(renewal) = status.renewalInfo else { return false }
+                    guard let end = renewal.gracePeriodExpirationDate else { return false }
+                    entitlementExpiry = end
+                default:
+                    break
+                }
             }
-            if let entitlementExpiry, entitlementExpiry > (expiry ?? .distantPast) {
+            if let entitlementExpiry, entitlementExpiry > Date(), entitlementExpiry > (expiry ?? .distantPast) {
                 expiry = entitlementExpiry
+            }
+        }
+        // At rollover the latest verified transaction can precede the new
+        // entitlement. Do not turn a still-subscribed status into a revocation.
+        if expiry == nil, let latest = await StoreKit.Transaction.latest(for: Self.productID) {
+            guard case let .verified(transaction) = latest else { return false }
+            if transaction.revocationDate == nil, !transaction.isUpgraded {
+                guard let status = await transaction.subscriptionStatus,
+                      case let .verified(current) = status.transaction, current.id == transaction.id,
+                      status.state == .expired || status.state == .revoked || status.state == .inBillingRetryPeriod
+                else { return false }
             }
         }
         return await save(expiry)

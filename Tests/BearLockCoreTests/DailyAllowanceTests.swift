@@ -137,25 +137,27 @@ final class DailyAllowanceTests: XCTestCase {
         let old = try allowance.beginGrant(minutes: 5, at: start, calendar: calendar)
         let new = try allowance.beginGrant(minutes: 10, at: old.expiresAt, calendar: calendar)
         let state = LockState(dailyAllowance: allowance)
-        let oldMonitor = MonitoringSchedule.allowanceExpiry(for: old, calendar: calendar)
-        let newMonitor = MonitoringSchedule.allowanceExpiry(for: new, calendar: calendar)
+        let oldMonitor = MonitoringSchedule.allowanceExpiry(for: old)
+        let newMonitor = MonitoringSchedule.allowanceExpiry(for: new)
 
         // Simulate end, delayed start and duplicate end for A against the snapshot containing B.
         for offset in [90.0, 91, 92] {
             let callbackTime = old.expiresAt.addingTimeInterval(offset)
-            XCTAssertFalse(new.needsExpiryMonitor(named: oldMonitor.name, at: callbackTime))
-            XCTAssertTrue(new.needsExpiryMonitor(named: newMonitor.name, at: callbackTime))
+            XCTAssertFalse(allowance.shouldHandleGrantExpiry(named: oldMonitor.name, at: callbackTime))
+            XCTAssertFalse(allowance.shouldHandleGrantExpiry(named: newMonitor.name, at: callbackTime))
             XCTAssertNil(try state.shieldSlotDecision(named: DailyAllowanceState.shieldStoreName, at: callbackTime))
             var stopped: [String] = []
-            try MonitoringSchedule.synchronize(desired: MonitoringSchedule.desired(for: state, at: callbackTime),
+            let update = MonitoringSchedule.synchronize(desired: MonitoringSchedule.desired(for: state, at: callbackTime),
                 existing: [oldMonitor, newMonitor], start: { _ in }, stop: { stopped.append($0) })
-            XCTAssertEqual(stopped, [oldMonitor.name])
+            XCTAssertTrue(stopped.isEmpty)
+            XCTAssertNil(update.failure)
+            XCTAssertEqual(update.obsoleteGrants, [oldMonitor.name])
         }
         let dailyStore = DailyAllowanceState.shieldStoreName
         XCTAssertNil(try state.shieldSlotDecision(named: dailyStore, at: new.expiresAt.addingTimeInterval(-0.001)))
         XCTAssertEqual(try state.shieldSlotDecision(named: dailyStore, at: new.expiresAt)?.selection,
                        allowance.currentPolicy.targetSelection)
-        XCTAssertFalse(new.needsExpiryMonitor(named: newMonitor.name, at: new.expiresAt))
+        XCTAssertTrue(allowance.shouldHandleGrantExpiry(named: newMonitor.name, at: new.expiresAt))
     }
 
     func testUsageCounterRollsOverAtLocalDayBoundary() throws {
@@ -231,32 +233,41 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertEqual(allowance.policy(at: date("2026-11-18T10:00:00Z"), calendar: calendar), wednesdayPolicy)
     }
 
-    func testAllowanceExpiryMonitorStartsAtDeadlineAndLastsAtLeastFifteenMinutes() throws {
-        let now = date("2026-11-14T12:00:00Z")
+    func testGrantMonitorIncludesUnlockEvenWhenAsleepUntilNextMorning() throws {
+        let now = date("2026-11-14T23:54:00Z")
+        let morning = date("2026-11-15T08:00:00Z")
         var allowance = configuredAllowance(limit: 60, at: now)
-        let grant = try allowance.beginGrant(minutes: 5, id: UUID(), at: now, calendar: calendar)
-        let schedule = MonitoringSchedule.allowanceExpiry(for: grant, calendar: calendar)
+        let grant = try allowance.beginGrant(minutes: 5, at: now, calendar: calendar)
+        let schedule = MonitoringSchedule.allowanceExpiry(for: grant)
+        let start = try XCTUnwrap(calendar.date(from: schedule.start))
+        let end = try XCTUnwrap(calendar.date(from: schedule.end))
 
         XCTAssertEqual(schedule.name, grant.monitoringName)
-        XCTAssertEqual(calendar.date(from: schedule.start), grant.expiresAt)
-        XCTAssertGreaterThanOrEqual(calendar.date(from: schedule.end)!.timeIntervalSince(grant.expiresAt), 15 * 60)
+        XCTAssertLessThanOrEqual(start, now)
+        XCTAssertEqual(end, grant.expiresAt)
+        XCTAssertGreaterThanOrEqual(end.timeIntervalSince(start), 15 * 60)
         XCTAssertFalse(schedule.repeats)
+        XCTAssertNil(try allowance.shieldTarget(at: now, calendar: calendar))
+        XCTAssertTrue(allowance.shouldHandleGrantExpiry(named: schedule.name, at: morning))
+        XCTAssertEqual(try allowance.shieldTarget(at: morning, calendar: calendar), allowance.currentPolicy.targetSelection)
+        XCTAssertEqual(allowance.remainingMinutes(at: morning, calendar: calendar), 60)
     }
 
     func testFractionalExpiryKeepsEarlyCallbacksFromStoppingTheMonitor() throws {
         let now = date("2026-11-14T12:00:00Z").addingTimeInterval(0.75)
         var allowance = configuredAllowance(limit: 60, at: now)
         let grant = try allowance.beginGrant(minutes: 5, at: now, calendar: calendar)
-        let schedule = MonitoringSchedule.allowanceExpiry(for: grant, calendar: calendar)
+        let schedule = MonitoringSchedule.allowanceExpiry(for: grant)
         let start = try XCTUnwrap(calendar.date(from: schedule.start))
         let end = try XCTUnwrap(calendar.date(from: schedule.end))
 
-        XCTAssertEqual(start.timeIntervalSince(grant.expiresAt), 0.25, accuracy: 0.001)
-        XCTAssertEqual(end.timeIntervalSince(start), 15 * 60)
-        XCTAssertTrue(grant.needsExpiryMonitor(named: schedule.name, at: grant.expiresAt.addingTimeInterval(-0.75)))
-        XCTAssertFalse(grant.needsExpiryMonitor(named: schedule.name, at: start))
-        XCTAssertFalse(grant.needsExpiryMonitor(named: "old-grant", at: now))
-        XCTAssertNotNil(try allowance.shieldTarget(at: start, calendar: calendar))
+        XCTAssertEqual(end.timeIntervalSince(grant.expiresAt), 0.25, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(end.timeIntervalSince(start), 15 * 60)
+        XCTAssertFalse(DailyAllowanceState().shouldHandleGrantExpiry(named: schedule.name, at: now))
+        XCTAssertFalse(allowance.shouldHandleGrantExpiry(named: schedule.name, at: grant.expiresAt.addingTimeInterval(-0.75)))
+        XCTAssertTrue(allowance.shouldHandleGrantExpiry(named: schedule.name, at: end))
+        XCTAssertFalse(allowance.shouldHandleGrantExpiry(named: "old-grant", at: end))
+        XCTAssertNotNil(try allowance.shieldTarget(at: end, calendar: calendar))
     }
 
     func testAllowanceShieldCoexistsWithRegularLockAndReturnsAfterGrantExpires() throws {
@@ -350,6 +361,53 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertEqual(allowance.remainingMinutes(at: now, calendar: calendar), 60)
     }
 
+    func testRollbackDoesNotRestoreAnUnlockOrResetConsumption() throws {
+        let now = date("2026-11-14T12:00:00Z")
+        var allowance = configuredAllowance(limit: 60, at: now)
+        let grant = try allowance.beginGrant(minutes: 10, at: now, calendar: calendar)
+        XCTAssertNil(allowance.activeGrant(at: now.addingTimeInterval(-1)))
+        XCTAssertThrowsError(try allowance.endGrant(id: grant.id, at: now.addingTimeInterval(-1), calendar: calendar))
+        try allowance.endGrant(id: grant.id, at: now.addingTimeInterval(140), calendar: calendar)
+        XCTAssertNil(allowance.activeGrant(at: now))
+        XCTAssertThrowsError(try allowance.endGrant(id: grant.id, at: now, calendar: calendar))
+        let yesterday = now.addingTimeInterval(-86400)
+        XCTAssertEqual(allowance.remainingMinutes(at: yesterday, calendar: calendar), 57)
+        _ = try allowance.beginGrant(minutes: 5, at: yesterday, calendar: calendar)
+        XCTAssertEqual(allowance.remainingMinutes(at: yesterday, calendar: calendar), 52)
+        XCTAssertEqual(allowance.remainingMinutes(at: now, calendar: calendar), 60)
+    }
+
+    func testOvernightExpiryOnlyPausesDailyUntilRenewed() async throws {
+        let start = date("2026-11-14T23:54:00Z")
+        let expiry = date("2026-11-15T02:00:00Z")
+        let morning = date("2026-11-15T08:00:00Z")
+        let cutoff = date("2026-11-15T14:00:00Z")
+        var allowance = configuredAllowance(limit: 60, at: start)
+        let target = try XCTUnwrap(allowance.currentPolicy.targetSelection)
+        _ = try allowance.beginGrant(minutes: 5, at: start, calendar: calendar)
+        let normal = LockRule(kind: .fixedDateTime, startsAt: morning, duration: 3600, targetSelectionID: target.id)
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let repository = JSONFileLockRepository(fileURL: url)
+        try repository.save(LockState(targetSelections: [target], rules: [normal], dailyAllowance: allowance))
+        let store = LockStore(repository: repository)
+        try await store.setDailyAllowanceSubscriptionExpiry(expiry, calendar: calendar)
+        XCTAssertFalse(MonitoringSchedule.desired(for: try repository.load(), at: morning)
+            .contains { $0.name.hasPrefix("bearlock.daily.") })
+        _ = try await store.snapshot(at: morning)
+        let released = try repository.load()
+        XCTAssertEqual(try released.shieldSlotDecisions(at: morning).map(\.storeName), normal.shieldStoreNames)
+        XCTAssertEqual(released.dailyAllowance.currentPolicy, allowance.currentPolicy)
+        XCTAssertEqual(released.dailyAllowance.consumedMinutes, 5)
+        try await store.setDailyAllowanceSubscriptionExpiry(cutoff)
+        let renewed = try repository.load()
+        XCTAssertEqual(try renewed.shieldSlotDecisions(at: morning).count, 2)
+        XCTAssertNil(try renewed.dailyAllowance.shieldTarget(at: cutoff))
+        XCTAssertNil(renewed.dailyAllowance.activeGrant(at: start))
+        try await store.setDailyAllowanceSubscriptionExpiry(nil)
+        XCTAssertNil(try repository.load().dailyAllowance.shieldTarget(at: morning))
+    }
+
     func testSubscriptionExpiryPausesOnlyDailyShieldsAndPreservesConfiguration() throws {
         let now = date("2026-11-14T12:00:00Z")
         let expiry = now.addingTimeInterval(6 * 60)
@@ -379,8 +437,9 @@ final class DailyAllowanceTests: XCTestCase {
         XCTAssertNotEqual(renewedSchedule.name, schedule.name)
         var stopped: [String] = []
         var started: [MonitoringSchedule] = []
-        try MonitoringSchedule.synchronize(desired: [renewedSchedule], existing: [schedule],
+        let update = MonitoringSchedule.synchronize(desired: [renewedSchedule], existing: [schedule],
             start: { started.append($0) }, stop: { stopped.append($0) })
+        XCTAssertNil(update.failure)
         XCTAssertEqual(stopped, [schedule.name])
         XCTAssertEqual(started, [renewedSchedule])
     }

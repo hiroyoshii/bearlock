@@ -11,8 +11,9 @@ enum OperationOutcome: Equatable {
 final class BearLockAppModel: ObservableObject {
     @Published private(set) var authorizationStatus: AuthorizationState = .unknown
     @Published private(set) var lockState = LockState()
-    enum ReadStatus { case loading, loaded, failed }
+    enum ReadStatus { case loading, loaded, failed, corrupt }
     @Published private(set) var readStatus: ReadStatus = .loading
+    @Published private(set) var targetsNeedingRepair: [LockTargetSelectionRef] = []
     var hasLoadedInitialState: Bool { readStatus == .loaded }
     @Published private(set) var monitoringUpdateFailed = false
     @Published private(set) var isCreatingLock = false
@@ -200,6 +201,11 @@ final class BearLockAppModel: ObservableObject {
                 existingState.wakeState = state.wakeState
                 existingState.selectedTargetID = state.selectedTargetID
                 existingState.dailyAllowance.subscriptionExpiresAt = state.dailyAllowance.subscriptionExpiresAt
+                if arguments.contains("--ui-testing-expired-subscription") {
+                    existingState.dailyAllowance = DailyAllowanceState(
+                        currentPolicy: DailyAllowancePolicy(isEnabled: true, targetSelection: target),
+                        subscriptionExpiresAt: now.addingTimeInterval(-600))
+                }
                 try repository.save(existingState)
             }
         } catch {
@@ -209,14 +215,20 @@ final class BearLockAppModel: ObservableObject {
     #endif
 
     func updateUsageLimitsSubscription(expiresAt: Date?) async -> Bool {
+        let inactive = (expiresAt ?? .distantPast) <= Date()
+        var saved = false
         do {
-            try await lockStore.setDailyAllowanceSubscriptionExpiry(expiresAt)
-            await synchronizeAndReconcile()
-            return readStatus == .loaded
+            try await lockStore.setDailyAllowanceSubscriptionExpiry(inactive ? nil : expiresAt)
+            saved = true
         } catch {
             recordError("UsageLimits.subscription.save.failed", error)
-            return false
+            if inactive {
+                lastErrorMessage = L10n.string("The subscription change could not be saved. Usage limits may return. Retry in Repair locks.")
+            }
         }
+        let reflected = await synchronizeAndReconcile()
+        if inactive && !reflected { shieldController.clearDailyAllowance() }
+        return saved && readStatus == .loaded
     }
 
     func refresh() async {
@@ -229,10 +241,14 @@ final class BearLockAppModel: ObservableObject {
 
     private func reloadState() async -> Bool {
         do {
-            lockState = try await lockStore.snapshot()
+            lockState = try await lockStore.snapshot(accessRevoked: authorizationStatus == .denied)
+            targetsNeedingRepair = lockState.savedTargets.filter {
+                (try? targetSelectionCodec.selection(from: $0)) == nil
+            }
             readStatus = .loaded
         } catch {
-            readStatus = .failed
+            if case LockRepositoryError.corruptState = error { readStatus = .corrupt }
+            else { readStatus = .failed }
             recordError("Lock.load.failed", error, presentAlert: false)
             return false
         }
@@ -245,30 +261,28 @@ final class BearLockAppModel: ObservableObject {
     private func synchronizeAndReconcile(isRefresh: Bool = false) async -> Bool {
         guard await reloadState() else { return false }
         if isRefresh && (isCreatingLock || isUpdatingLock || isHandlingWake) { return false }
-        var pendingGrantStop: String?
-        var reflected = authorizationStatus == .approved
-        do {
-            if authorizationStatus == .approved {
-                let schedule = scheduleController
-                pendingGrantStop = try await lockStore.synchronizeMonitoring { try schedule.synchronize($0, at: $1) }
-                monitoringUpdateFailed = false
+        var update = MonitoringSchedule.Update()
+        if authorizationStatus == .approved {
+            let schedule = scheduleController
+            do {
+                update = try await lockStore.synchronizeMonitoring { schedule.synchronize($0, at: $1) }
+            } catch {
+                update.failure = error
             }
-        } catch {
-            reflected = false
-            monitoringUpdateFailed = true
+        }
+        if let error = update.failure {
             recordError("Schedule.synchronize.failed", error, presentAlert: false)
         }
         do {
-            let now = Date()
-            try shieldController.reconcile(state: lockState, at: now)
-            if let pendingGrantStop { try scheduleController.stopMonitoring(pendingGrantStop) }
-            diagnostics.record("Lock.reconcile", detail: "now=\(now.ISO8601Format())")
+            try shieldController.reconcile(allowDaily: lockState.dailyAllowance.subscriptionExpiresAt != nil)
+            for name in update.obsoleteGrants { try scheduleController.stopMonitoring(name) }
+            diagnostics.record("Lock.reconcile", detail: "now=\(Date().ISO8601Format())")
+            monitoringUpdateFailed = update.failure != nil
         } catch {
-            reflected = false
             monitoringUpdateFailed = true
             recordError("Lock.reconcile.failed", error, presentAlert: false)
         }
-        return reflected
+        return authorizationStatus == .approved && !monitoringUpdateFailed
     }
 
     /// One application boundary. History only reloads; it does not change OS enforcement.
@@ -301,6 +315,13 @@ final class BearLockAppModel: ObservableObject {
         return reflected ? .saved : .savedNeedsReflection
     }
 
+    func resetCorruptState() async {
+        guard readStatus == .corrupt else { return }
+        _ = await performSavedOperation("Lock.resetCorruptState") {
+            try await lockStore.resetCorruptState()
+        }
+    }
+
     func requestAuthorization() async {
         diagnostics.record("Authorization.request.started")
         do {
@@ -310,16 +331,22 @@ final class BearLockAppModel: ObservableObject {
             await refresh()
         } catch {
             recordError("Authorization.request.failed", error)
-            authorizationStatus = authorizationService.currentStatus()
+            await refresh()
         }
         refreshDiagnostics()
     }
 
     @discardableResult
-    func saveSelection(_ selection: FamilyActivitySelection) async -> OperationOutcome {
+    func saveSelection(_ selection: FamilyActivitySelection, repairing original: LockTargetSelectionRef? = nil) async -> OperationOutcome {
         await performSavedOperation("Selection.save") {
             let ref = try targetSelectionCodec.reference(for: selection)
-            _ = try await lockStore.saveTargetSelection(ref)
+            if let original {
+                guard authorizationService.currentStatus() == .approved, targetsNeedingRepair.contains(original)
+                else { throw LockValidationError.activeLockIsImmutable }
+                try await lockStore.repairTarget(original, with: ref)
+            } else {
+                _ = try await lockStore.saveTargetSelection(ref)
+            }
         }
     }
 
@@ -363,27 +390,15 @@ final class BearLockAppModel: ObservableObject {
 
     @discardableResult
     func beginDailyAllowanceGrant(minutes: Int) async -> OperationOutcome {
-        guard !isCreatingLock, !isUpdatingLock, !isHandlingWake else { return .rejected }
-        isUpdatingLock = true
-        defer { isUpdatingLock = false; refreshDiagnostics() }
-        do {
+        let schedule = scheduleController
+        return await performSavedOperation("DailyAllowance.grant") {
             guard authorizationStatus == .approved else { throw DailyAllowanceError.notAvailableToday }
-            let prepared = try await lockStore.prepareDailyAllowanceGrant(minutes: minutes)
-            let schedule = MonitoringSchedule.allowanceExpiry(for: prepared.grant)
-            guard try scheduleController.register(schedule) else { throw DailyAllowanceError.monitoringUnavailable }
-            do {
-                try await lockStore.beginDailyAllowanceGrant(prepared.grant, preparedAt: prepared.preparedAt)
-            } catch {
-                try? scheduleController.stopMonitoring(schedule.name)
-                throw error
-            }
-        } catch {
-            recordError("DailyAllowance.grant.failed", error)
-            return .rejected
+            try await lockStore.beginDailyAllowanceGrant(minutes: minutes, register: { state, now, monitor in
+                // Restore missing boundary and subscription monitors before debiting.
+                if let failure = schedule.synchronize(state, at: now).failure { throw failure }
+                guard try schedule.register(monitor) else { throw DailyAllowanceError.monitoringUnavailable }
+            }, rollback: { try? schedule.stopMonitoring($0) })
         }
-        let reflected = await synchronizeAndReconcile()
-        diagnostics.record("DailyAllowance.grant.saved", detail: "minutes=\(minutes)")
-        return reflected ? .saved : .savedNeedsReflection
     }
 
     @discardableResult

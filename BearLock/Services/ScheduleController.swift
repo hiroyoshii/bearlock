@@ -1,10 +1,9 @@
 import BearLockCore
 import DeviceActivity
 import Foundation
-import ManagedSettings
 
 protocol ScheduleControlling: Sendable {
-    func synchronize(_ state: LockState, at now: Date) throws -> String?
+    func synchronize(_ state: LockState, at now: Date) -> MonitoringSchedule.Update
     func register(_ schedule: MonitoringSchedule) throws -> Bool
     func stopMonitoring(_ name: String) throws
 }
@@ -12,13 +11,13 @@ protocol ScheduleControlling: Sendable {
 struct DeviceActivityScheduleController: ScheduleControlling, @unchecked Sendable {
     private let center = DeviceActivityCenter()
 
-    func synchronize(_ state: LockState, at now: Date) throws -> String? {
+    func synchronize(_ state: LockState, at now: Date) -> MonitoringSchedule.Update {
         let existing = center.activities.compactMap { name -> MonitoringSchedule? in
             guard let schedule = center.schedule(for: name) else { return nil }
             return MonitoringSchedule(name: name.rawValue, start: schedule.intervalStart,
                 end: schedule.intervalEnd, repeats: schedule.repeats)
         }
-        return try MonitoringSchedule.synchronize(state: state, at: now, existing: existing,
+        return MonitoringSchedule.synchronize(desired: MonitoringSchedule.desired(for: state, at: now), existing: existing,
             start: startMonitoring, stop: stopAndClear)
     }
 
@@ -42,6 +41,10 @@ struct DeviceActivityScheduleController: ScheduleControlling, @unchecked Sendabl
 
     private func stopAndClear(_ name: String) throws {
         try stopMonitoring(name)
-        ManagedSettingsStore(named: .init(name)).clearAllSettings()
+        // Only normal activities have a same-named shield. Recheck the latest
+        // rule under the same coordination as the extensions before clearing it.
+        if !name.hasPrefix("bearlock.daily."), !name.hasPrefix("bearlock.wake.") {
+            _ = try ManagedSettingsShieldController().reconcileLatest(storeName: name)
+        }
     }
 }

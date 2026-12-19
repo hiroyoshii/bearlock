@@ -25,21 +25,21 @@ final class UsageLimitsSubscriptionTests: XCTestCase {
         await store.loadProduct()
         let product = try XCTUnwrap(store.product)
         XCTAssertEqual(product.type, .autoRenewable)
-        XCTAssertEqual(product.price, 100)
+        XCTAssertEqual(product.price, 200)
         XCTAssertEqual(product.subscription?.subscriptionPeriod.unit, .month)
         XCTAssertEqual(product.subscription?.subscriptionPeriod.value, 1)
 
         var expiry: Date?
         let observer = Task {
-            await store.observeTransactions {
-                expiry = $0
+            await store.observeTransactions { date in
+                expiry = date
                 return true
             }
         }
         defer { observer.cancel() }
 
-        await store.subscribe(purchase: { try await $0.purchase() }) {
-            expiry = $0
+        await store.subscribe(purchase: { try await $0.purchase() }) { date in
+            expiry = date
             return true
         }
         let purchasedExpiry = try XCTUnwrap(expiry)
@@ -47,8 +47,8 @@ final class UsageLimitsSubscriptionTests: XCTestCase {
         XCTAssertNil(store.message)
 
         let relaunched = UsageLimitsSubscriptionStore()
-        let recovered = await relaunched.refreshEntitlement {
-            expiry = $0
+        let recovered = await relaunched.refreshEntitlement { date in
+            expiry = date
             return true
         }
         XCTAssertTrue(recovered)
@@ -69,8 +69,8 @@ final class UsageLimitsSubscriptionTests: XCTestCase {
             guard let latest = await Transaction.latest(for: product.id),
                   case let .verified(renewal) = latest, renewal.id != original.id,
                   let renewedExpiry = renewal.expirationDate else { return false }
-            let refreshed = await relaunched.refreshEntitlement {
-                expiry = $0
+            let refreshed = await relaunched.refreshEntitlement { date in
+                expiry = date
                 return true
             }
             return refreshed && expiry == renewedExpiry
@@ -78,10 +78,54 @@ final class UsageLimitsSubscriptionTests: XCTestCase {
 
         try session.expireSubscription(productIdentifier: product.id)
         try await awaitStoreKitState {
-            await relaunched.restore {
-                expiry = $0
+            await relaunched.restore { date in
+                expiry = date
                 return true
             }
+            return expiry == nil
+        }
+    }
+
+    func testCancellationKeepsPaidPeriodUntilExpiry() async throws {
+        let store = UsageLimitsSubscriptionStore()
+        let id = UsageLimitsSubscriptionStore.productID
+        session.timeRate = .oneRenewalEveryTenSeconds
+        let transaction = try await session.buyProduct(identifier: id, options: [])
+        await transaction.finish()
+        let purchase = try XCTUnwrap(session.allTransactions().first)
+        try session.disableAutoRenewForTransaction(identifier: purchase.identifier)
+        try await awaitStoreKitState {
+            var cancelled = false
+            await store.refreshEntitlement { expiry in
+                cancelled = (expiry ?? .distantPast) > Date()
+                return true
+            }
+            return cancelled
+        }
+        // Let the paid period elapse with auto-renew disabled.
+        try await awaitStoreKitState(timeout: 30) {
+            var released = false
+            await store.refreshEntitlement { expiry in
+                released = expiry == nil
+                return true
+            }
+            return released
+        }
+    }
+
+    func testRefundRevokesBeforePaidExpiry() async throws {
+        let store = UsageLimitsSubscriptionStore()
+        let purchase = try await session.buyProduct(identifier: UsageLimitsSubscriptionStore.productID, options: [])
+        await purchase.finish()
+        var expiry: Date?
+        try await awaitStoreKitState {
+            await store.refreshEntitlement { expiry = $0; return true }
+            return (expiry ?? .distantPast) > Date()
+        }
+        let transaction = try XCTUnwrap(session.allTransactions().first)
+        try session.refundTransaction(identifier: transaction.identifier)
+        try await awaitStoreKitState {
+            await store.refreshEntitlement { expiry = $0; return true }
             return expiry == nil
         }
     }
@@ -131,8 +175,8 @@ final class UsageLimitsSubscriptionTests: XCTestCase {
         _ = try await session.buyProduct(identifier: "com.hiyozoo.bearlock.test.unrelated", options: [])
         let store = UsageLimitsSubscriptionStore()
         var expiry: Date? = .distantFuture
-        let refreshed = await store.refreshEntitlement {
-            expiry = $0
+        let refreshed = await store.refreshEntitlement { date in
+            expiry = date
             return true
         }
         XCTAssertTrue(refreshed)

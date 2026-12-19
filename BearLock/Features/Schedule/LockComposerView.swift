@@ -255,9 +255,13 @@ struct LockComposerView: View {
 
     private var primaryButtonTitle: String { mode == .now ? "Start Lock" : "Schedule Lock" }
     private var hasUsageLimitsSubscription: Bool { model.lockState.dailyAllowance.hasSubscription(at: Date()) }
-    private var canSaveAlways: Bool { model.authorizationStatus == .approved && model.lockState.selectedTarget?.tokenData != nil }
+    private var canUseSelection: Bool {
+        guard model.authorizationStatus == .approved, let target = model.lockState.selectedTarget else { return false }
+        return !model.targetsNeedingRepair.contains(target)
+    }
+    private var canSaveAlways: Bool { canUseSelection && model.lockState.selectedTarget?.tokenData != nil }
     private var canSubmit: Bool {
-        guard model.authorizationStatus == .approved, model.lockState.selectedTarget != nil else { return false }
+        guard canUseSelection else { return false }
         if !allowsImmediateLock && mode == .now { return false }
         if mode == .fixedDateTime && repeatMode == .weekdays && selectedWeekdays.isEmpty { return false }
         return (try? BearLockSafetyPolicy.validate(makeRequest())) != nil

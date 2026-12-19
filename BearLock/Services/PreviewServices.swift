@@ -42,11 +42,12 @@ struct PreviewTargetSelectionCodec: TargetSelectionCoding {
 }
 
 struct NoopShieldController: ShieldControlling {
-    func reconcile(state: LockState, at date: Date) throws {}
+    func reconcile(allowDaily: Bool) throws {}
+    func clearDailyAllowance() {}
 }
 
 struct NoopScheduleController: ScheduleControlling {
-    func synchronize(_ state: LockState, at now: Date) throws -> String? { nil }
+    func synchronize(_ state: LockState, at now: Date) -> MonitoringSchedule.Update { .init() }
     func register(_ schedule: MonitoringSchedule) throws -> Bool { true }
     func stopMonitoring(_ name: String) throws {}
 }
@@ -67,11 +68,11 @@ struct UITestingScheduleController: ScheduleControlling {
         return true
     }
     func stopMonitoring(_ name: String) throws {}
-    func synchronize(_ state: LockState, at now: Date) throws -> String? {
+    func synchronize(_ state: LockState, at now: Date) -> MonitoringSchedule.Update {
         if ProcessInfo.processInfo.arguments.contains("--ui-testing-monitoring-failure") {
-            throw CocoaError(.fileReadUnknown)
+            return .init(failure: CocoaError(.fileReadUnknown))
         }
-        return nil
+        return .init()
     }
 }
 struct UITestingLockRepository: LockRepository {

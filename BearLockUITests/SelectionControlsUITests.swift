@@ -225,6 +225,12 @@ final class SelectionControlsUITests: XCTestCase {
         }
     }
 
+    func testExpiredSubscriptionOffersRecoveryOffline() throws {
+        let app = launchApprovedSeededApp(extraArguments: ["--ui-testing-expired-subscription", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
+        XCTAssertTrue(app.staticTexts["Usage limits are paused until your subscription is verified."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Restore purchases"].exists)
+    }
+
     func testUsageLimitsRequiresSubscriptionBeforeSetup() throws {
         let app = launchApprovedSeededApp(extraArguments: ["--ui-testing-unsubscribed", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
         selectComposerMode("Usage Limits (Bear Lock Plus required)", in: app)

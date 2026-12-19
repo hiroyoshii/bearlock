@@ -320,3 +320,12 @@
 "Could not restore purchases." = "Could not restore purchases.";
 "Subscription required" = "Subscription required";
 "A subscription is required to use usage limits." = "A subscription is required to use usage limits.";
+"Usage limit diagnostics" = "Usage limit diagnostics";
+"Usage limits are paused until your subscription is verified." = "Usage limits are paused until your subscription is verified.";
+"Repair locks" = "Repair locks";
+"The subscription change could not be saved. Usage limits may return. Retry in Repair locks." = "The subscription change could not be saved. Usage limits may return. Retry in Repair locks.";
+"Unlock your device after restarting, then retry. If blocking persists, turn off Bear Lock access in Settings > Screen Time. You will need to select targets again." = "Unlock your device after restarting, then retry. If blocking persists, turn off Bear Lock access in Settings > Screen Time. You will need to select targets again.";
+"Reset damaged lock data" = "Reset damaged lock data";
+"This removes all Bear Lock targets, schedules and usage limits. Your subscription will continue." = "This removes all Bear Lock targets, schedules and usage limits. Your subscription will continue.";
+"Check the date and time on this device. Retry reapplies your saved rules without changing them." = "Check the date and time on this device. Retry reapplies your saved rules without changing them.";
+"Some targets cannot be blocked. Select them again in Repair locks." = "Some targets cannot be blocked. Select them again in Repair locks.";

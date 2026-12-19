@@ -48,8 +48,7 @@ final class BearLockShieldActionExtension: ShieldActionDelegate {
     }
 
     private func isDailyAllowanceShield(matches: (FamilyActivitySelection) -> Bool) -> Bool {
-        guard let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier),
-              let state = try? JSONFileLockRepository(fileURL: containerURL.appendingPathComponent("lock-state.json")).load()
+        guard let state = try? JSONFileLockRepository(fileURL: AppGroup.lockStateURL).load()
         else { return false }
         return allowanceMatcher.isDailyAllowanceOnly(state: state, matches: matches)
     }

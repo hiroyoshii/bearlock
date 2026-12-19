@@ -38,6 +38,24 @@ public struct LockState: Codable, Equatable, Sendable {
         dailyAllowance = try container.decodeIfPresent(DailyAllowanceState.self, forKey: .dailyAllowance) ?? DailyAllowanceState()
     }
 
+    public var savedTargets: [LockTargetSelectionRef] {
+        let daily = [dailyAllowance.currentPolicy.targetSelection, dailyAllowance.pendingPolicy?.policy.targetSelection]
+        var seen = Set<UUID>()
+        return (targetSelections + daily.compactMap { $0 }).filter { seen.insert($0.id).inserted }
+    }
+
+    fileprivate mutating func updateTargets(_ update: (inout LockTargetSelectionRef) -> Void) {
+        for index in targetSelections.indices { update(&targetSelections[index]) }
+        if var current = dailyAllowance.currentPolicy.targetSelection {
+            update(&current)
+            dailyAllowance.currentPolicy.targetSelection = current
+        }
+        if var pending = dailyAllowance.pendingPolicy?.policy.targetSelection {
+            update(&pending)
+            dailyAllowance.pendingPolicy?.policy.targetSelection = pending
+        }
+    }
+
     public var selectedTarget: LockTargetSelectionRef? {
         targetSelections.first { $0.id == selectedTargetID }
     }
@@ -87,61 +105,109 @@ public enum RecentLockTargetError: Error, Equatable, Sendable {
 public protocol LockRepository: Sendable {
     func load() throws -> LockState
     func save(_ state: LockState) throws
+    func saveSubscriptionExpiry(_ expiry: Date?) throws
+}
+
+public extension LockRepository {
+    func saveSubscriptionExpiry(_ expiry: Date?) throws {
+        var state = try load()
+        guard state.dailyAllowance.subscriptionExpiresAt != expiry else { return }
+        state.dailyAllowance.subscriptionExpiresAt = expiry
+        try save(state)
+    }
 }
 
 public actor LockStore {
     private let repository: LockRepository
+    private var revocationPending = false
 
     public init(repository: LockRepository) {
         self.repository = repository
     }
 
-    public func snapshot(at now: Date = Date()) throws -> LockState {
+    private func load() throws -> LockState {
+        var state = try repository.load()
+        if revocationPending { state.dailyAllowance.subscriptionExpiresAt = nil }
+        return state
+    }
+
+    public func snapshot(at now: Date = Date(), accessRevoked: Bool = false) throws -> LockState {
+        if revocationPending { try? setDailyAllowanceSubscriptionExpiry(nil) }
+        let original = try load()
+        var state = original
+        if accessRevoked { state.updateTargets { $0.tokenData = nil } }
+        state.removeRulesDeleted(at: now)
+        state.dailyAllowance.reconcileTime(at: now)
+        // Housekeeping is retried on the next read. A failed write cannot block enforcement.
+        if state != original { try? repository.save(state) }
+        return state
+    }
+
+    public func repairTarget(_ original: LockTargetSelectionRef, with replacement: LockTargetSelectionRef) throws {
         try update { state in
-            state.removeRulesDeleted(at: now)
-            return state
+            guard replacement.tokenData != nil, state.savedTargets.contains(original) else {
+                throw RecentLockTargetError.targetSelectionNotFound
+            }
+            state.updateTargets { target in
+                guard target == original else { return }
+                target.tokenData = replacement.tokenData
+                target.displayName = replacement.displayName
+            }
+        }
+    }
+
+    public func resetCorruptState() throws {
+        do {
+            _ = try repository.load()
+        } catch LockRepositoryError.corruptState {
+            // The repository only reports corruption once the original is backed up.
+            try repository.save(LockState())
         }
     }
 
     /// Serialize the fresh read and OS registration with app mutations.
     public func synchronizeMonitoring<T: Sendable>(_ synchronize: @Sendable (LockState, Date) throws -> T) throws -> T {
-        let state = try repository.load()
+        let state = try load()
         return try synchronize(state, Date())
     }
 
-    public func prepareDailyAllowanceGrant(minutes: Int, at now: Date? = nil, calendar: Calendar = .current) throws -> (state: LockState, grant: DailyAllowanceGrant, preparedAt: Date) {
-        var candidate = try repository.load()
-        let preparedAt = now ?? Date()
-        guard candidate.activeNormalLockBlockingDailyAllowance(at: preparedAt) == nil else {
+    // No suspension between registration and persistence. A concurrent subscription
+    // sync must never see the new monitor without its corresponding grant.
+    public func beginDailyAllowanceGrant(minutes: Int, at now: Date? = nil,
+        calendar: Calendar = .current,
+        register: @Sendable (LockState, Date, MonitoringSchedule) throws -> Void,
+        rollback: @Sendable (String) -> Void
+    ) throws {
+        let original = try load()
+        let start = now ?? Date()
+        guard original.activeNormalLockBlockingDailyAllowance(at: start) == nil else {
             throw DailyAllowanceError.blockedByNormalLock
         }
-        let grant = try candidate.dailyAllowance.beginGrant(minutes: minutes, at: preparedAt, calendar: calendar)
-        try MonitoringSchedule.validateCapacity(for: candidate, at: preparedAt)
-        return (candidate, grant, preparedAt)
-    }
-
-    public func beginDailyAllowanceGrant(_ grant: DailyAllowanceGrant, preparedAt: Date, at now: Date = Date(), calendar: Calendar = .current) throws {
-        try update { state in
-            guard state.dailyAllowance.hasSubscription(at: now), grant.expiresAt > now else { throw DailyAllowanceError.invalidGrant }
-            guard state.activeNormalLockBlockingDailyAllowance(at: now) == nil else {
-                throw DailyAllowanceError.blockedByNormalLock
+        var state = original
+        let grant = try state.dailyAllowance.beginGrant(minutes: minutes, at: start, calendar: calendar)
+        try MonitoringSchedule.validateCapacity(for: state, at: start)
+        try register(original, start, MonitoringSchedule.allowanceExpiry(for: grant))
+        do {
+            let commit = now ?? Date()
+            guard state.dailyAllowance.hasSubscription(at: commit), grant.contains(commit),
+                  state.activeNormalLockBlockingDailyAllowance(at: commit) == nil else {
+                throw DailyAllowanceError.invalidGrant
             }
-            let committed = try state.dailyAllowance.beginGrant(
-                minutes: grant.durationMinutes,
-                id: grant.id,
-                at: preparedAt,
-                calendar: calendar
-            )
-            guard committed == grant else { throw DailyAllowanceError.invalidGrant }
-            try MonitoringSchedule.validateCapacity(for: state, at: now)
+            try repository.save(state)
+        } catch {
+            rollback(grant.monitoringName)
+            throw error
         }
     }
 
     public func setDailyAllowanceSubscriptionExpiry(_ expiry: Date?, calendar: Calendar = .current) throws {
-        try update { state in
-            state.dailyAllowance.subscriptionExpiresAt = expiry
-            if state.dailyAllowance.isConfigured {
-                state.dailyAllowance.saveDayTimeZoneIfNeeded(from: calendar)
+        if expiry == nil { revocationPending = true }
+        try repository.saveSubscriptionExpiry(expiry)
+        revocationPending = false
+        // Only legacy configured policies lack a time zone. Expiry is independent of this migration.
+        if expiry != nil {
+            try? update { state in
+                if state.dailyAllowance.isConfigured { state.dailyAllowance.saveDayTimeZoneIfNeeded(from: calendar) }
             }
         }
     }
@@ -371,7 +437,7 @@ public actor LockStore {
     }
 
     private func update<T>(_ body: (inout LockState) throws -> T) throws -> T {
-        let original = try repository.load()
+        let original = try load()
         var state = original
         let result = try body(&state)
         if state != original { try repository.save(state) }

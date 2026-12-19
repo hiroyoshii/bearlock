@@ -2,7 +2,10 @@ import StoreKit
 import SwiftUI
 
 struct SettingsView: View {
+    @EnvironmentObject private var model: BearLockAppModel
+    @EnvironmentObject private var subscription: UsageLimitsSubscriptionStore
     @State private var showsSubscriptionManagement = false
+    @State private var monitorRecords: [String] = []
 
     var body: some View {
         List {
@@ -30,6 +33,37 @@ struct SettingsView: View {
                     showsSubscriptionManagement = true
                 } label: {
                     Label("Manage subscription", systemImage: "creditcard")
+                }
+            }
+
+            DisclosureGroup("Repair locks") {
+                Text("Check the date and time on this device. Retry reapplies your saved rules without changing them.")
+                Button("Retry") {
+                    Task {
+                        await model.refresh()
+                        await subscription.refreshEntitlement(save: model.updateUsageLimitsSubscription)
+                    }
+                }
+                .disabled(model.isRefreshing || model.isUpdatingLock)
+                if model.authorizationStatus == .approved {
+                    ForEach(model.targetsNeedingRepair, id: \.id) { target in
+                        VStack {
+                            Text(target.displayName)
+                            TargetSelectionButton(prominent: false, repairing: target)
+                        }
+                    }
+                } else {
+                    Button("Review access") { Task { await model.requestAuthorization() } }
+                }
+                Text("Unlock your device after restarting, then retry. If blocking persists, turn off Bear Lock access in Settings > Screen Time. You will need to select targets again.")
+                    .font(.caption)
+            }
+
+            if !monitorRecords.isEmpty {
+                DisclosureGroup("Usage limit diagnostics") {
+                    ForEach(monitorRecords, id: \.self) { entry in
+                        Text(verbatim: entry).font(.caption.monospaced()).textSelection(.enabled)
+                    }
                 }
             }
 
@@ -63,6 +97,7 @@ struct SettingsView: View {
             }
             #endif
         }
+        .onAppear { monitorRecords = AppGroup.monitorRecords }
         .navigationTitle("Settings")
         .manageSubscriptionsSheet(isPresented: $showsSubscriptionManagement)
     }

@@ -73,12 +73,13 @@ final class BearLockLaunchUITests: XCTestCase {
 
     func testReadFailureKeepsRecoveryVisibleAndReloadRestoresSavedTargets() throws {
         let app = XCUIApplication()
-        let base = ["--ui-testing", "--ui-testing-approved", "--ui-testing-target-summary"]
+        let base = ["--ui-testing", "--ui-testing-approved", "--ui-testing-target-summary", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchArguments = base + ["--reset-ui-testing-state", "--ui-testing-seeded", "--ui-testing-read-failure"]
         app.launch()
         XCTAssertTrue(app.buttons["storage-retry"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Get started"].exists)
         XCTAssertFalse(app.buttons["lock-composer-primary-button"].exists)
+        XCTAssertFalse(app.buttons["storage-reset"].exists)
         captureScreenshot(named: "e2e-recovery-storage-error")
         let diagnostics = app.buttons["storage-diagnostics"]
         scrollToButton(diagnostics, in: app)
@@ -190,7 +191,7 @@ final class BearLockLaunchUITests: XCTestCase {
 
     func testUnavailableAccessKeepsRecoveryAndSettingsReachable() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--reset-ui-testing-state", "--ui-testing-seeded"]
+        app.launchArguments = ["--ui-testing", "--reset-ui-testing-state", "--ui-testing-seeded", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Screen Time access is unavailable. Blocking may not be active."].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["lock-composer-primary-button"].isEnabled)
@@ -200,6 +201,10 @@ final class BearLockLaunchUITests: XCTestCase {
         if errorAlert.waitForExistence(timeout: 1) {
             errorAlert.buttons["OK"].tap()
         }
+        let repair = app.buttons["Repair locks"]
+        scrollToButton(repair, in: app)
+        repair.tap()
+        XCTAssertTrue(app.buttons["Review access"].waitForExistence(timeout: 5))
         let diagnostics = app.buttons["diagnostics-link"]
         scrollToButton(diagnostics, in: app)
     }
@@ -456,7 +461,7 @@ final class BearLockLaunchUITests: XCTestCase {
     }
 
     func testActiveLockHidesMutableControlsWithMockServices() throws {
-        let app = launchApprovedSeededApp(extraArguments: ["--ui-testing-active-lock"])
+        let app = launchApprovedSeededApp(extraArguments: ["--ui-testing-active-lock", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
 
         XCTAssertTrue(app.staticTexts["Bear is sleeping."].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Do not wake the bear."].exists)

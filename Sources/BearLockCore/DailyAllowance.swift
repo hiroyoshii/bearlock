@@ -58,21 +58,24 @@ public struct DailyAllowanceGrant: Codable, Equatable, Sendable, Identifiable {
     public static let monitoringNamePrefix = "bearlock.daily.grant."
     public var id: UUID
     public var durationMinutes: Int
+    public private(set) var startedAt: Date?
     public var expiresAt: Date
     // Preserve the balance when ending an unlock bought before subscriptions.
     private(set) var purchaseTransactionID: UInt64?
 
-    public init(id: UUID, durationMinutes: Int, expiresAt: Date) {
+    public init(id: UUID, durationMinutes: Int, expiresAt: Date, startedAt: Date? = nil) {
+        self.startedAt = startedAt
         self.id = id
         self.durationMinutes = durationMinutes
         self.expiresAt = expiresAt
     }
 
-    public var monitoringName: String { "\(Self.monitoringNamePrefix)\(id.uuidString)" }
-
-    public func needsExpiryMonitor(named name: String, at date: Date) -> Bool {
-        name == monitoringName && date < expiresAt
+    func contains(_ date: Date) -> Bool {
+        // Older snapshots only recorded the end, sometimes shortened by a manual stop.
+        (startedAt ?? .distantPast) <= date && date < expiresAt
     }
+
+    public var monitoringName: String { "\(Self.monitoringNamePrefix)\(id.uuidString)" }
 }
 
 public struct DailyAllowanceState: Codable, Equatable, Sendable {
@@ -160,8 +163,14 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
         return max(0, policy.dailyLimitMinutes - usedMinutes(on: date, calendar: calendar))
     }
 
+    // Registration may trigger intervalDidStart before the app saves the grant.
+    public func shouldHandleGrantExpiry(named name: String, at date: Date) -> Bool {
+        guard let grant, grant.monitoringName == name else { return false }
+        return date >= grant.expiresAt
+    }
+
     public func activeGrant(at date: Date) -> DailyAllowanceGrant? {
-        guard hasSubscription(at: date), let grant, date < grant.expiresAt else { return nil }
+        guard hasSubscription(at: date), let grant, grant.contains(date) else { return nil }
         return grant
     }
 
@@ -180,6 +189,14 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
 
         let untilBoundary = max(0, Int(dayEnd.timeIntervalSince(date) / 60))
         return min(remainingMinutes(at: date, calendar: calendar), untilBoundary)
+    }
+
+    mutating func reconcileTime(at date: Date, calendar: Calendar = .current) {
+        if let grant, !grant.contains(date) { self.grant = nil }
+        // Keep the debit on the corrected day, never a future reset date.
+        if let usageDayStart {
+            self.usageDayStart = min(usageDayStart, dayCalendar(from: calendar).startOfDay(for: date))
+        }
     }
 
     public mutating func configure(_ policy: DailyAllowancePolicy, at date: Date, calendar: Calendar = .current) throws {
@@ -219,7 +236,8 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
             throw DailyAllowanceError.insufficientMinutes
         }
 
-        let value = DailyAllowanceGrant(id: id, durationMinutes: minutes, expiresAt: date.addingTimeInterval(TimeInterval(minutes * 60)))
+        let value = DailyAllowanceGrant(id: id, durationMinutes: minutes,
+            expiresAt: date.addingTimeInterval(TimeInterval(minutes * 60)), startedAt: date)
         saveDayTimeZoneIfNeeded(from: calendar)
         consumedMinutes = usedMinutes(on: date, calendar: calendar) + minutes
         usageDayStart = dayCalendar(from: calendar).startOfDay(for: date)
@@ -228,15 +246,14 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
     }
 
     public mutating func endGrant(id: UUID, at date: Date, calendar: Calendar = .current) throws {
-        guard var grant, grant.id == id else { throw DailyAllowanceError.invalidGrant }
-        guard date < grant.expiresAt else { throw DailyAllowanceError.grantNotActive }
-        if grant.purchaseTransactionID == nil, usageDayStart == dayCalendar(from: calendar).startOfDay(for: date) {
+        guard let grant, grant.id == id else { throw DailyAllowanceError.invalidGrant }
+        guard grant.contains(date) else { throw DailyAllowanceError.grantNotActive }
+        if grant.purchaseTransactionID == nil, (usageDayStart ?? .distantPast) >= dayCalendar(from: calendar).startOfDay(for: date) {
             let remainingWholeMinutes = max(0, Int(grant.expiresAt.timeIntervalSince(date) / 60))
             let returnedMinutes = min(grant.durationMinutes, remainingWholeMinutes)
             consumedMinutes = max(0, consumedMinutes - returnedMinutes)
         }
-        grant.expiresAt = date
-        self.grant = grant
+        self.grant = nil
     }
 
     public func shieldTarget(at date: Date, calendar: Calendar = .current) throws -> LockTargetSelectionRef? {
@@ -252,7 +269,7 @@ public struct DailyAllowanceState: Codable, Equatable, Sendable {
     }
 
     private func usedMinutes(on date: Date, calendar: Calendar) -> Int {
-        usageDayStart == dayCalendar(from: calendar).startOfDay(for: date) ? consumedMinutes : 0
+        (usageDayStart ?? .distantPast) >= dayCalendar(from: calendar).startOfDay(for: date) ? consumedMinutes : 0
     }
 }
 

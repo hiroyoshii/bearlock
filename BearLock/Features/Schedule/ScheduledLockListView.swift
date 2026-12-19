@@ -15,7 +15,8 @@ struct ScheduledLockListView: View {
                 .font(.headline)
                 .foregroundStyle(AppTheme.navy)
 
-            if let active = model.activeLock, active.isActive(at: now) {
+            if let active = model.activeLock, active.isActive(at: now), model.authorizationStatus == .approved,
+               !model.targetsNeedingRepair.contains(where: { $0.id == active.targetSelectionID }) {
                 ActiveLockView(activeLock: active, onWake: { onWake(active) })
             }
 
@@ -140,9 +141,14 @@ private struct DailyAllowanceLockRow: View {
         let state = model.lockState.dailyAllowanceAccessState(at: now)
         let policy = allowance.policy(at: now)
         VStack(alignment: .leading, spacing: 10) {
-            if state == .subscriptionRequired {
+            if policy.isEnabled && (model.authorizationStatus != .approved ||
+                model.targetsNeedingRepair.contains(where: { $0.id == policy.targetSelection?.id })) {
+                Text("Some targets cannot be blocked. Select them again in Repair locks.")
+            } else if state == .subscriptionRequired {
                 Text("Always Lock").font(.headline.bold()).foregroundStyle(AppTheme.navy)
                     .accessibilityIdentifier("always-lock-row")
+                Text("Usage limits are paused until your subscription is verified.")
+                    .font(.caption)
                 UsageLimitsSubscriptionView()
             } else if isEditing {
                 DailyAllowanceEditorView(

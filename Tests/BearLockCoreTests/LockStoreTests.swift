@@ -2,7 +2,38 @@ import XCTest
 @testable import BearLockCore
 
 final class LockStoreTests: XCTestCase {
-    func testEndingDailyAllowanceGrantPersistsReturnedBalanceAndExpiryTogether() async throws {
+    func testRevocationAndReselectionPreserveActiveRulePendingStopAndBalance() async throws {
+        let now = Date()
+        let target = LockTargetSelectionRef(tokenData: Data([1]))
+        let rule = LockRule(kind: .immediate, startsAt: now, duration: 900, targetSelectionID: target.id)
+        let stop = ScheduledDailyAllowancePolicy(policy: .init(isEnabled: false, targetSelection: target),
+                                                effectiveAt: now.addingTimeInterval(3600))
+        let allowance = DailyAllowanceState(currentPolicy: .init(isEnabled: true, targetSelection: target),
+            pendingPolicy: stop, consumedMinutes: 7, subscriptionExpiresAt: .distantFuture)
+        let store = LockStore(repository: InMemoryLockRepository(state: LockState(
+            targetSelections: [target], rules: [rule], dailyAllowance: allowance)))
+        let revoked = try await store.snapshot(at: now, accessRevoked: true)
+        XCTAssertNil(revoked.dailyAllowance.pendingPolicy?.policy.targetSelection?.tokenData)
+        XCTAssertNil(revoked.dailyAllowance.currentPolicy.targetSelection?.tokenData)
+        let invalid = try XCTUnwrap(revoked.targetSelections.first)
+        XCTAssertNil(invalid.tokenData)
+        let replacement = LockTargetSelectionRef(tokenData: Data([2]))
+        try await store.repairTarget(invalid, with: replacement)
+        let repaired = try await store.snapshot(at: now)
+        XCTAssertEqual(repaired.rules, [rule])
+        XCTAssertEqual(repaired.targetSelections.first?.id, target.id)
+        XCTAssertEqual(repaired.dailyAllowance.currentPolicy.targetSelection, repaired.targetSelections.first)
+        XCTAssertEqual(repaired.dailyAllowance.pendingPolicy?.policy.targetSelection, repaired.targetSelections.first)
+        XCTAssertEqual(repaired.dailyAllowance.pendingPolicy?.effectiveAt, stop.effectiveAt)
+        XCTAssertFalse(repaired.dailyAllowance.policy(at: stop.effectiveAt).isEnabled)
+        XCTAssertEqual(repaired.dailyAllowance.consumedMinutes, 7)
+        do {
+            try await store.repairTarget(invalid, with: target)
+            XCTFail("A stale repair must not replace a healthy target")
+        } catch RecentLockTargetError.targetSelectionNotFound {}
+    }
+
+    func testEndingDailyAllowanceGrantPersistsReturnedBalanceAndRemovalTogether() async throws {
         let now = date("2026-08-27T12:00:00Z")
         let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
         var calendar = Calendar(identifier: .gregorian)
@@ -18,8 +49,26 @@ final class LockStoreTests: XCTestCase {
 
         let saved = try await store.snapshot(at: endAt)
         XCTAssertEqual(saved.dailyAllowance.consumedMinutes, 3)
-        XCTAssertEqual(saved.dailyAllowance.grant?.expiresAt, endAt)
+        XCTAssertNil(saved.dailyAllowance.grant)
         XCTAssertEqual(saved.dailyAllowance.remainingMinutes(at: endAt, calendar: calendar), 57)
+    }
+
+    func testClockCorrectionCarriesSpentMinutesOnlyUntilNextLocalMidnight() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let future = date("2026-08-27T12:00:00Z")
+        let corrected = date("2026-08-20T12:00:00Z")
+        var allowance = DailyAllowanceState(currentPolicy: .init(isEnabled: true,
+            targetSelection: LockTargetSelectionRef(tokenData: Data([1])), dailyLimitMinutes: 15),
+            subscriptionExpiresAt: .distantFuture)
+        try allowance.beginGrant(minutes: 15, at: future, calendar: calendar)
+        let store = LockStore(repository: InMemoryLockRepository(state: LockState(dailyAllowance: allowance)))
+        let saved = try await store.snapshot(at: corrected)
+        XCTAssertNil(saved.dailyAllowance.grant)
+        XCTAssertEqual(saved.dailyAllowance.remainingMinutes(at: corrected), 0)
+        let midnight = try XCTUnwrap(saved.dailyAllowance.nextDayBoundary(at: corrected))
+        let next = try await store.snapshot(at: midnight)
+        XCTAssertEqual(next.dailyAllowance.remainingMinutes(at: midnight), 15)
     }
 
     func testSubscriptionRefreshKeepsTheLegacyBalanceAcrossASubsequentTimeZoneChange() async throws {
@@ -64,7 +113,7 @@ final class LockStoreTests: XCTestCase {
         XCTAssertTrue(decoded.activeLocks(at: now).isEmpty)
     }
 
-    func testPrepareGrantRejectsFullNormalLockOverlapWithoutConsumingBudget() async throws {
+    func testGrantRejectsFullNormalLockOverlapWithoutConsumingBudget() async throws {
         let now = date("2026-08-27T12:00:00Z")
         let target = LockTargetSelectionRef(displayName: "Social", tokenData: Data([1]))
         let allowance = DailyAllowanceState(currentPolicy: DailyAllowancePolicy(
@@ -75,7 +124,8 @@ final class LockStoreTests: XCTestCase {
         let store = LockStore(repository: repository)
 
         do {
-            _ = try await store.prepareDailyAllowanceGrant(minutes: 5, at: now)
+            try await store.beginDailyAllowanceGrant(minutes: 5, at: now,
+                register: { _, _, _ in XCTFail("Unexpected registration") }, rollback: { _ in XCTFail() })
             XCTFail("Grant should be rejected while the same target is fully blocked")
         } catch {
             XCTAssertEqual(error as? DailyAllowanceError, .blockedByNormalLock)

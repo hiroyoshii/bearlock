@@ -1,5 +1,6 @@
 import BearLockCore
 import SwiftUI
+import Combine
 
 struct ActiveLockView: View {
     let activeLock: ActiveLock

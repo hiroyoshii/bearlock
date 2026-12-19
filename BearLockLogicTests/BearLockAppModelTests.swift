@@ -1,9 +1,46 @@
 import BearLockCore
+import DeviceActivity
 import FamilyControls
 import XCTest
 
 @MainActor
 final class BearLockAppModelTests: XCTestCase {
+    func testGrantMonitoringIntervalIsAlreadyActiveWhenUnlocking() throws {
+        let now = Date()
+        for minutes in [5, 15, 120] {
+            let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: minutes,
+                                            expiresAt: now.addingTimeInterval(TimeInterval(minutes * 60)))
+            let schedule = MonitoringSchedule.allowanceExpiry(for: grant)
+            let activity = DeviceActivitySchedule(intervalStart: schedule.start, intervalEnd: schedule.end,
+                                                  repeats: schedule.repeats)
+            let interval = try XCTUnwrap(activity.nextInterval)
+            XCTAssertTrue(interval.contains(now))
+            XCTAssertGreaterThanOrEqual(interval.end, grant.expiresAt)
+            XCTAssertLessThan(interval.end.timeIntervalSince(grant.expiresAt), 1)
+        }
+    }
+
+    func testLateShieldCallbackReadsTheLatestReleaseAndDoesNotReplaceCorruptData() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let repository = JSONFileLockRepository(fileURL: url)
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: url.appendingPathExtension("corrupt.json"))
+        }
+        let now = Date()
+        let allowance = DailyAllowanceState(currentPolicy: .init(isEnabled: true,
+            targetSelection: LockTargetSelectionRef(tokenData: Data([1]))),
+            subscriptionExpiresAt: now.addingTimeInterval(60))
+        try repository.save(LockState(dailyAllowance: allowance))
+        let controller = ManagedSettingsShieldController.self
+        XCTAssertNotNil(try controller.withLatestState(at: url) { try $0.dailyAllowance.shieldTarget(at: now) })
+        try repository.save(LockState())
+        XCTAssertNil(try controller.withLatestState(at: url) { try $0.dailyAllowance.shieldTarget(at: now) })
+        try Data([0xff]).write(to: url)
+        XCTAssertThrowsError(try controller.withLatestState(at: url) { _ in XCTFail("Unexpected shield write") })
+        XCTAssertEqual(try Data(contentsOf: url), Data([0xff]))
+    }
+
     func testBadTokenDoesNotPreventIndependentApplyAndClear() throws {
         let now = Date()
         let corrupt = LockTargetSelectionRef(displayName: "Corrupt", tokenData: Data([0xff]))
@@ -157,20 +194,104 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertEqual(h.repository.state.dailyAllowance, saved)
     }
 
-    func testSubscriptionSaveFailurePreservesTheCurrentEntitlement() async throws {
+    func testExpiryClearsDailyEvenIfMonitoringFails() async throws {
         let h = try Harness()
-        let expiry = Date().addingTimeInterval(3600)
-        h.repository.state.dailyAllowance.subscriptionExpiresAt = expiry
+        let target = LockTargetSelectionRef(tokenData: Data([1]))
+        h.repository.state.dailyAllowance.currentPolicy = DailyAllowancePolicy(isEnabled: true, targetSelection: target)
         await h.model.refresh()
-        let calls = h.schedule.calls
+        h.schedule.fail = true
+        _ = await h.model.updateUsageLimitsSubscription(expiresAt: Date().addingTimeInterval(-600))
+        XCTAssertEqual(h.shield.selections, [])
+        XCTAssertTrue(h.model.monitoringUpdateFailed)
+    }
+
+    func testExpiredGrantStillRelocksWithReadOnlySchedules() async throws {
+        let h = try Harness()
+        let target = LockTargetSelectionRef(tokenData: Data([1]))
+        h.repository.state.dailyAllowance = DailyAllowanceState(
+            currentPolicy: .init(isEnabled: true, targetSelection: target),
+            grant: .init(id: UUID(), durationMinutes: 5, expiresAt: Date().addingTimeInterval(-60)),
+            subscriptionExpiresAt: .distantFuture)
         h.repository.failWrite = true
+        await h.model.refresh()
+        XCTAssertEqual(h.model.readStatus, .loaded)
+        XCTAssertEqual(h.shield.selections, [target])
+        XCTAssertNil(h.model.lockState.dailyAllowance.grant)
+        h.repository.failWrite = false
+        await h.model.refresh()
+        XCTAssertNil(h.repository.state.dailyAllowance.grant)
+    }
 
+    func testRevocationSurvivesReadOnlyScheduleAndExtensionReload() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "state.json")
+        let repository = JSONFileLockRepository(fileURL: url)
+        let target = LockTargetSelectionRef(tokenData: Data([1]))
+        let normal = LockRule(kind: .immediate, startsAt: Date().addingTimeInterval(-5), duration: 900, targetSelectionID: target.id)
+        let policy = DailyAllowancePolicy(isEnabled: true, targetSelection: target)
+        try repository.save(LockState(targetSelections: [target], rules: [normal],
+            dailyAllowance: .init(currentPolicy: policy, consumedMinutes: 7, subscriptionExpiresAt: .distantFuture)))
+        let store = LockStore(repository: repository)
+        let stale = try repository.load()
+        let before = try Data(contentsOf: url)
+        try await store.setDailyAllowanceSubscriptionExpiry(nil)
+        XCTAssertEqual(try Data(contentsOf: url), before, "Revocation should not require rewriting schedules")
+        let snapshot = try ManagedSettingsShieldController.withLatestState(at: url) { $0 }
+        XCTAssertEqual(try snapshot.shieldSlotDecisions(at: Date()).map(\.storeName), normal.shieldStoreNames)
+        XCTAssertEqual(snapshot.dailyAllowance.consumedMinutes, 7)
+        try repository.save(stale)
+        XCTAssertNil(try JSONFileLockRepository(fileURL: url).load().dailyAllowance.subscriptionExpiresAt)
+        try await store.setDailyAllowanceSubscriptionExpiry(.distantFuture)
+        XCTAssertEqual(try repository.load().shieldSlotDecisions(at: Date()).count, 2)
+    }
+
+    func testSuccessfulRenewalSupersedesUnsavedRevocation() async throws {
+        let h = try Harness()
+        h.repository.state.dailyAllowance = .init(currentPolicy: .init(isEnabled: true, targetSelection: h.target),
+            subscriptionExpiresAt: Date().addingTimeInterval(3600))
+        h.repository.failWrite = true
+        _ = await h.model.updateUsageLimitsSubscription(expiresAt: nil)
+        h.repository.failWrite = false
+        _ = await h.model.updateUsageLimitsSubscription(expiresAt: .distantFuture)
+        await h.model.refresh()
+        XCTAssertEqual(h.repository.state.dailyAllowance.subscriptionExpiresAt, .distantFuture)
+        XCTAssertEqual(h.shield.selections, [h.target])
+    }
+
+    func testRevocationWriteFailureCannotReapplyOnRefresh() async throws {
+        let h = try Harness()
+        let target = LockTargetSelectionRef(tokenData: Data([1]))
+        h.repository.state.dailyAllowance = .init(currentPolicy: .init(isEnabled: true, targetSelection: target),
+            subscriptionExpiresAt: .distantFuture)
+        await h.model.refresh()
+        h.repository.failWrite = true
         let saved = await h.model.updateUsageLimitsSubscription(expiresAt: nil)
-
         XCTAssertFalse(saved)
-        XCTAssertEqual(h.repository.state.dailyAllowance.subscriptionExpiresAt, expiry)
-        XCTAssertEqual(h.model.lockState.dailyAllowance.subscriptionExpiresAt, expiry)
-        XCTAssertEqual(h.schedule.calls, calls)
+        XCTAssertEqual(h.shield.selections, [])
+        await h.model.refresh()
+        XCTAssertEqual(h.shield.selections, [])
+        XCTAssertNil(h.model.lockState.dailyAllowance.subscriptionExpiresAt)
+        h.repository.failWrite = false
+        await h.model.refresh()
+        XCTAssertNil(h.repository.state.dailyAllowance.subscriptionExpiresAt)
+    }
+
+    func testUnrelatedRegistrationFailureDoesNotLeakEndedMonitors() async throws {
+        let h = try Harness()
+        let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 5, expiresAt: Date().addingTimeInterval(-10))
+        h.schedule.monitors = [.allowanceExpiry(for: grant)]
+        h.repository.state.dailyAllowance = .init(currentPolicy: .init(isEnabled: true, targetSelection: h.target),
+            subscriptionExpiresAt: .distantFuture)
+        h.schedule.failStart = true
+        h.shield.fail = true
+        await h.model.refresh()
+        XCTAssertTrue(h.schedule.stoppedNames.isEmpty)
+        h.shield.fail = false
+        await h.model.refresh()
+        XCTAssertTrue(h.model.monitoringUpdateFailed)
+        XCTAssertEqual(h.shield.selections, [h.target])
+        XCTAssertEqual(h.schedule.stoppedNames, [grant.monitoringName])
     }
 
     func testSubscriptionActivationAndExpiryReconcileExistingUsageLimits() async throws {
@@ -669,6 +790,63 @@ final class BearLockAppModelTests: XCTestCase {
         XCTAssertEqual(repository.state.selectedTargetID, second.id)
     }
 
+    func testOnlyConfirmedDenialInvalidatesTokensAndReapprovalRequiresReselection() async throws {
+        let repository = MemoryRepository()
+        let target = LockTargetSelectionRef(tokenData: Data([1]))
+        repository.state.targetSelections = [target]
+        func makeModel(_ status: AuthorizationState) -> BearLockAppModel {
+            BearLockAppModel(authorizationService: UITestingAuthorizationService(status: status, deny: false),
+                targetSelectionCodec: FamilyActivityTargetSelectionCodec(), shieldController: NoopShieldController(),
+                scheduleController: NoopScheduleController(), lockStore: LockStore(repository: repository))
+        }
+        await makeModel(.unknown).refresh()
+        XCTAssertEqual(repository.state.targetSelections, [target])
+        let model = makeModel(.denied)
+        await model.refresh()
+        XCTAssertNil(repository.state.targetSelections.first?.tokenData)
+        await model.requestAuthorization()
+        XCTAssertEqual(model.authorizationStatus, .approved)
+        XCTAssertEqual(model.targetsNeedingRepair.map(\.id), [target.id])
+    }
+
+    func testCorruptionRequiresConfirmationBeforeRemovingOldMonitors() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let backup = url.appendingPathExtension("corrupt.json")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: backup)
+        }
+        let raw = Data([0xff])
+        try raw.write(to: url)
+        let schedule = TestScheduleController()
+        let grant = DailyAllowanceGrant(id: UUID(), durationMinutes: 5, expiresAt: Date().addingTimeInterval(300))
+        schedule.monitors = [MonitoringSchedule.allowanceExpiry(for: grant)]
+        let repository = JSONFileLockRepository(fileURL: url)
+        let model = BearLockAppModel(authorizationService: PreviewAuthorizationService(status: .approved),
+            targetSelectionCodec: PreviewTargetSelectionCodec(), shieldController: NoopShieldController(),
+            scheduleController: schedule, lockStore: LockStore(repository: repository))
+        await model.refresh()
+        XCTAssertEqual(model.readStatus, .corrupt)
+        XCTAssertEqual(try Data(contentsOf: url), raw)
+        XCTAssertEqual(schedule.monitors.count, 1)
+        await model.resetCorruptState()
+        XCTAssertEqual(model.readStatus, .loaded)
+        XCTAssertEqual(try repository.load(), LockState())
+        XCTAssertEqual(try Data(contentsOf: backup), raw)
+        XCTAssertTrue(schedule.monitors.isEmpty)
+    }
+
+    func testHealthyActiveSelectionCannotBeReplacedThroughRepair() async throws {
+        let h = try Harness()
+        let target = h.target
+        h.repository.state.rules = [LockRule(kind: .immediate, startsAt: Date(), duration: 900, targetSelectionID: target.id)]
+        await h.model.refresh()
+        XCTAssertTrue(h.model.targetsNeedingRepair.isEmpty)
+        let outcome = await h.model.saveSelection(FamilyActivitySelection(), repairing: target)
+        XCTAssertEqual(outcome, .rejected)
+        XCTAssertEqual(h.repository.state.targetSelections, [target])
+    }
+
     func testInitialReadFailureStaysFailedUntilRetryLoadsSavedData() async throws {
         let h = try Harness()
         let original = h.repository.state
@@ -822,9 +1000,10 @@ private final class Harness {
     let target = LockTargetSelectionRef(displayName: "Apps")
     let repository = MemoryRepository()
     let schedule = TestScheduleController()
-    let shield = TestShieldController()
+    let shield: TestShieldController
     let model: BearLockAppModel
     init() throws {
+        shield = TestShieldController(repository: repository)
         repository.state.targetSelections = [target]
         repository.state.selectedTargetID = target.id
         model = BearLockAppModel(authorizationService: PreviewAuthorizationService(status: .approved),
@@ -836,6 +1015,7 @@ private enum TestFailure: Error { case unavailable }
 private final class TestScheduleController: ScheduleControlling, @unchecked Sendable {
     var fail = false
     var monitors: [MonitoringSchedule] = []
+    var failStart = false
     var registerReturnsFalse = false
     var rules: [LockRule] = []
     var calls = 0
@@ -851,25 +1031,32 @@ private final class TestScheduleController: ScheduleControlling, @unchecked Send
         stoppedNames.append(name)
         monitors.removeAll { $0.name == name }
     }
-    func synchronize(_ state: LockState, at now: Date) throws -> String? {
+    func synchronize(_ state: LockState, at now: Date) -> MonitoringSchedule.Update {
         calls += 1
-        if fail { throw TestFailure.unavailable }
+        if fail { return .init(failure: TestFailure.unavailable) }
         self.rules = state.rules
-        return try MonitoringSchedule.synchronize(state: state, at: now, existing: monitors,
+        return MonitoringSchedule.synchronize(desired: MonitoringSchedule.desired(for: state, at: now), existing: monitors,
             start: { schedule in
+                if self.failStart { throw TestFailure.unavailable }
                 self.monitors.removeAll { $0.name == schedule.name }
                 self.monitors.append(schedule)
             }, stop: { name in self.monitors.removeAll { $0.name == name } })
     }
 }
 private final class TestShieldController: ShieldControlling, @unchecked Sendable {
+    var dailyClears = 0
+    func clearDailyAllowance() { dailyClears += 1 }
     var selections: [LockTargetSelectionRef]?
     var fail = false
     var calls = 0
-    func reconcile(state: LockState, at date: Date) throws {
+    let repository: MemoryRepository
+    init(repository: MemoryRepository) { self.repository = repository }
+    func reconcile(allowDaily: Bool) throws {
         calls += 1
         if fail { throw TestFailure.unavailable }
-        selections = try state.shieldSlotDecisions(at: date).map(\.selection)
+        var state = try repository.load()
+        if !allowDaily { state.dailyAllowance.subscriptionExpiresAt = nil }
+        selections = try state.shieldSlotDecisions(at: Date()).map(\.selection)
     }
 }
 private final class MemoryRepository: LockRepository, @unchecked Sendable {

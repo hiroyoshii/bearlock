@@ -12,6 +12,13 @@ struct HomeView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 20) {
+                        if model.authorizationStatus == .approved && !model.targetsNeedingRepair.isEmpty {
+                            NavigationLink {
+                                SettingsView()
+                            } label: {
+                                Label("Some targets cannot be blocked. Select them again in Repair locks.", systemImage: "exclamationmark.triangle")
+                            }
+                        }
                         if model.monitoringUpdateFailed {
                             VStack(alignment: .leading, spacing: 12) {
                                 Label("Monitoring could not be updated", systemImage: "exclamationmark.triangle")

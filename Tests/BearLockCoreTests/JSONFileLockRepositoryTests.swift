@@ -53,7 +53,7 @@ final class JSONFileLockRepositoryTests: XCTestCase {
         ])
     }
 
-    func testCorruptedStateRemainsAnErrorOnRepeatedReads() throws {
+    func testCorruptedStateRemainsAnErrorUntilExplicitReset() async throws {
         let directory = uniqueTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let stateURL = directory.appending(path: "state.json")
@@ -70,7 +70,40 @@ final class JSONFileLockRepositoryTests: XCTestCase {
             }
         }
         XCTAssertEqual(try String(contentsOf: stateURL), broken)
+        let store = LockStore(repository: repository)
+        try await store.resetCorruptState()
+        XCTAssertEqual(try repository.load(), LockState())
+        let healthy = LockState(targetSelections: [LockTargetSelectionRef()])
+        try repository.save(healthy)
+        try await store.resetCorruptState()
+        XCTAssertEqual(try repository.load(), healthy)
         XCTAssertEqual(try String(contentsOf: directory.appending(path: "state.corrupt.json")), broken)
+    }
+
+    func testRevocationDoesNotRequireReadableSchedulesOrReplaceTheExpiryFile() async throws {
+        let directory = uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "state.json")
+        let repository = JSONFileLockRepository(fileURL: url)
+        let store = LockStore(repository: repository)
+        try await store.setDailyAllowanceSubscriptionExpiry(.distantFuture)
+        let expiryURL = url.appendingPathExtension("subscription")
+        let originalFile = try FileHandle(forReadingFrom: expiryURL)
+        defer { try? originalFile.close() }
+        XCTAssertNotNil(try repository.load().dailyAllowance.subscriptionExpiresAt)
+        // A directory in place of the JSON file produces a real I/O error.
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try repository.load())
+        try await store.setDailyAllowanceSubscriptionExpiry(nil)
+        XCTAssertEqual(try originalFile.seekToEnd(), 0)
+        try FileManager.default.removeItem(at: url)
+        XCTAssertNil(try JSONFileLockRepository(fileURL: url).load().dailyAllowance.subscriptionExpiresAt)
+    }
+
+    func testMissingContainerCannotBeMistakenForEmptyState() throws {
+        let repository = JSONFileLockRepository(fileURL: nil)
+        XCTAssertThrowsError(try repository.load())
+        XCTAssertThrowsError(try repository.save(LockState()))
     }
 
     func testIOFailureDoesNotQuarantineOrReturnEmptyState() throws {

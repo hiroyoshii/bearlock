@@ -3,15 +3,8 @@ import Foundation
 
 struct ShieldExpiryRecovery {
     func reconcile() -> LockState? {
-        guard let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier) else {
-            DiagnosticsLogger.shared.record("ShieldRecovery.appGroupUnavailable", level: .error)
-            return nil
-        }
         do {
-            let state = try JSONFileLockRepository(
-                fileURL: containerURL.appendingPathComponent("lock-state.json")
-            ).load()
-            try ManagedSettingsShieldController().reconcile(state: state, at: Date())
+            let state = try ManagedSettingsShieldController().reconcileLatest().state
             DiagnosticsLogger.shared.record("ShieldRecovery.reconcile")
             return state
         } catch {

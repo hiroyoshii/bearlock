@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import BearLockCore
 
 struct RootView: View {
@@ -6,6 +7,8 @@ struct RootView: View {
     @EnvironmentObject private var model: BearLockAppModel
     @EnvironmentObject private var usageLimitsSubscription: UsageLimitsSubscriptionStore
     @Environment(\.scenePhase) private var scenePhase
+    @State private var confirmsReset = false
+    @State private var lastClockChange = Date()
     @State private var navigationPath = NavigationPath()
     @State private var wakeTarget: ActiveLock?
     @State private var launchDestination: ShieldLaunchDestination?
@@ -13,7 +16,7 @@ struct RootView: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             Group {
-                if model.readStatus == .failed {
+                if model.readStatus == .failed || model.readStatus == .corrupt {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             Label("Saved data could not be read", systemImage: "exclamationmark.triangle")
@@ -22,6 +25,18 @@ struct RootView: View {
                             Button("Retry") { Task { await model.refresh() } }
                                 .disabled(model.isRefreshing)
                                 .accessibilityIdentifier("storage-retry")
+                            Text("Unlock your device after restarting, then retry. If blocking persists, turn off Bear Lock access in Settings > Screen Time. You will need to select targets again.")
+                            if model.readStatus == .corrupt {
+                                Button("Reset damaged lock data", role: .destructive) { confirmsReset = true }
+                                    .accessibilityIdentifier("storage-reset")
+                                    .confirmationDialog("Reset damaged lock data", isPresented: $confirmsReset) {
+                                        Button("Reset damaged lock data", role: .destructive) {
+                                            Task { await model.resetCorruptState() }
+                                        }
+                                    } message: {
+                                        Text("This removes all Bear Lock targets, schedules and usage limits. Your subscription will continue.")
+                                    }
+                            }
                             #if DEBUG
                             NavigationLink("Diagnostics") { DebugDiagnosticsView() }
                                 .accessibilityIdentifier("storage-diagnostics")
@@ -58,13 +73,17 @@ struct RootView: View {
             guard usesStoreKit else { return }
             await usageLimitsSubscription.observeTransactions(save: model.updateUsageLimitsSubscription)
         }
-        .task(id: model.lockState.dailyAllowance.subscriptionExpiresAt) {
+        .task(id: [model.lockState.dailyAllowance.subscriptionExpiresAt, lastClockChange]) {
             guard usesStoreKit, let expiry = model.lockState.dailyAllowance.subscriptionExpiresAt,
                   expiry > Date() else { return }
             do {
                 try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
             } catch { return }
-            await usageLimitsSubscription.refreshEntitlement(save: model.updateUsageLimitsSubscription)
+            await activate()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            lastClockChange = Date()
+            Task { await activate() }
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }

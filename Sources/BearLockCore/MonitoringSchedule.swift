@@ -40,8 +40,10 @@ public struct MonitoringSchedule: Equatable, Sendable {
            let expiration = state.dailyAllowance.subscriptionExpiresAt {
             // Give each renewal its own name so synchronization replaces the old monitor.
             let expirySecond = Int(expiration.timeIntervalSince1970.rounded(.up))
-            let expiryMonitor = oneShotCallback(named: "\(subscriptionExpiryPrefix)\(expirySecond)",
-                at: Date(timeIntervalSince1970: TimeInterval(expirySecond)), calendar: .current)
+            // Cover first use after overnight sleep, even without the boundary callback.
+            let release = Date(timeIntervalSince1970: TimeInterval(expirySecond))
+            let expiryMonitor = oneShot(named: "\(subscriptionExpiryPrefix)\(expirySecond)",
+                from: release, to: release.addingTimeInterval(24 * 3600))
             daily = [dailyAllowanceBoundary(calendar: state.dailyAllowance.dayCalendar()), expiryMonitor]
             if let grant = state.dailyAllowance.activeGrant(at: now) {
                 daily.append(allowanceExpiry(for: grant))
@@ -54,21 +56,32 @@ public struct MonitoringSchedule: Equatable, Sendable {
                   interval.start == request.occurrenceStartedAt,
                   request.wakesAt < interval.end
             else { return nil }
-            return oneShotCallback(named: "bearlock.wake.\(request.id.uuidString)",
-                at: request.wakesAt, calendar: .current)
+            return endingMonitor(named: "bearlock.wake.\(request.id.uuidString)",
+                from: request.requestedAt, until: request.wakesAt)
         }
     }
 
     public static let subscriptionExpiryPrefix = "bearlock.daily.subscription."
 
-    public static func allowanceExpiry(for grant: DailyAllowanceGrant, calendar: Calendar = .current) -> Self {
-        oneShotCallback(named: grant.monitoringName, at: grant.expiresAt, calendar: calendar)
+    public static func allowanceExpiry(for grant: DailyAllowanceGrant) -> Self {
+        // DeviceActivity needs use inside the interval. Include the unlock itself
+        // so first use after sleep can deliver intervalDidEnd, even the next day.
+        endingMonitor(named: grant.monitoringName,
+            from: grant.startedAt ?? grant.expiresAt.addingTimeInterval(-TimeInterval(grant.durationMinutes) * 60),
+            until: grant.expiresAt)
     }
 
-    private static func oneShotCallback(named name: String, at date: Date, calendar: Calendar) -> Self {
-        let startDate = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.up))
+    private static func endingMonitor(named name: String, from requested: Date, until deadline: Date) -> Self {
+        let earliest = min(requested, deadline.addingTimeInterval(-TimeInterval(minimumIntervalMinutes * 60)))
+        let start = Date(timeIntervalSince1970: earliest.timeIntervalSince1970.rounded(.down))
+        let end = Date(timeIntervalSince1970: deadline.timeIntervalSince1970.rounded(.up))
+        return oneShot(named: name, from: start, to: end)
+    }
+
+    private static func oneShot(named name: String, from startDate: Date, to endDate: Date) -> Self {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
         var start = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: startDate)
-        let endDate = startDate.addingTimeInterval(TimeInterval(minimumIntervalMinutes * 60))
         var end = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: endDate)
         start.timeZone = calendar.timeZone
         end.timeZone = calendar.timeZone
@@ -96,20 +109,12 @@ public struct MonitoringSchedule: Equatable, Sendable {
         }
     }
 
-    /// The caller stops the last grant monitor only after successfully restoring shields.
-    public static func synchronize(
-        state: LockState, at now: Date, existing: [Self],
-        start: (Self) throws -> Void, stop: (String) throws -> Void
-    ) throws -> String? {
-        var pendingStop: String?
-        try synchronize(desired: desired(for: state, at: now), existing: existing, start: start) { name in
-            if name == state.dailyAllowance.grant?.monitoringName {
-                pendingStop = name
-            } else {
-                try stop(name)
-            }
-        }
-        return pendingStop
+    // Registration errors and obsolete unlock monitors are independent outputs.
+    public struct Update: Sendable {
+        public var obsoleteGrants: [String] = []
+        public var failure: Error?
+
+        public init(failure: Error? = nil) { self.failure = failure }
     }
 
     /// Retry derives the missing work from the saved rules and OS registrations.
@@ -117,15 +122,19 @@ public struct MonitoringSchedule: Equatable, Sendable {
     public static func synchronize(
         desired: [Self], existing: [Self],
         start: (Self) throws -> Void, stop: (String) throws -> Void
-    ) throws {
-        var failure: Error?
+    ) -> Update {
+        var update = Update()
         let names = Set(desired.map(\.name))
         for old in existing where old.name.hasPrefix("bearlock.") && !names.contains(old.name) {
-            do { try stop(old.name) } catch { failure = failure ?? error }
+            if old.name.hasPrefix(DailyAllowanceGrant.monitoringNamePrefix) {
+                update.obsoleteGrants.append(old.name)
+            } else {
+                do { try stop(old.name) } catch { update.failure = update.failure ?? error }
+            }
         }
         for schedule in desired where !existing.contains(schedule) {
-            do { try start(schedule) } catch { failure = failure ?? error }
+            do { try start(schedule) } catch { update.failure = update.failure ?? error }
         }
-        if let failure { throw failure }
+        return update
     }
 }

@@ -1,3 +1,4 @@
+import BearLockCore
 import FamilyControls
 import SwiftUI
 
@@ -11,6 +12,7 @@ struct TargetSelectionButton: View {
     @State private var saveError: String?
 
     let prominent: Bool
+    var repairing: LockTargetSelectionRef? = nil
 
     var body: some View {
         Group {
@@ -78,7 +80,7 @@ struct TargetSelectionButton: View {
             onSave: {
                 isSaving = true
                 Task {
-                    finishSaving(await model.saveSelection(selection))
+                    finishSaving(await model.saveSelection(selection, repairing: repairing))
                 }
             }
         )
@@ -118,14 +120,14 @@ struct TargetSelectionButton: View {
     }
 
     private func openPicker() {
-        do { selection = try model.selectedActivitySelection() }
+        do { selection = repairing == nil ? try model.selectedActivitySelection() : FamilyActivitySelection() }
         catch { model.lastErrorMessage = error.localizedDescription; return }
         saveError = nil
         isPickerPresented = true
     }
 
     private var isLocked: Bool {
-        model.activeLock?.isActive(at: Date()) == true
+        repairing == nil && model.activeLock?.isActive(at: Date()) == true
     }
 
     #if DEBUG

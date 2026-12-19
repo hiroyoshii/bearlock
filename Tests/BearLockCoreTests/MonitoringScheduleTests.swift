@@ -19,11 +19,13 @@ final class MonitoringScheduleTests: XCTestCase {
             let monitor = try XCTUnwrap(MonitoringSchedule.desired(for: state, at: requestedAt)
                 .first { $0.name == "bearlock.wake.\(wake.id.uuidString)" })
             let start = try XCTUnwrap(Calendar.current.date(from: monitor.start))
+            let end = try XCTUnwrap(Calendar.current.date(from: monitor.end))
+            XCTAssertLessThanOrEqual(start, requestedAt)
 
-            XCTAssertEqual(start.timeIntervalSince(wake.wakesAt), fraction == 0 ? 0 : 0.25, accuracy: 0.001)
+            XCTAssertEqual(end.timeIntervalSince(wake.wakesAt), fraction == 0 ? 0 : 0.25, accuracy: 0.001)
             XCTAssertEqual(try state.shieldSlotDecisions(at: wake.wakesAt.addingTimeInterval(-0.001)).count, 1)
             XCTAssertTrue(try state.shieldSlotDecisions(at: wake.wakesAt).isEmpty)
-            XCTAssertTrue(try state.shieldSlotDecisions(at: start).isEmpty)
+            XCTAssertTrue(try state.shieldSlotDecisions(at: end).isEmpty)
         }
     }
 
@@ -66,19 +68,19 @@ final class MonitoringScheduleTests: XCTestCase {
         let desired = [descriptor("a"), descriptor("b"), descriptor("c")]
         var registered: [MonitoringSchedule] = []
         var calls: [String] = []
-        XCTAssertThrowsError(try MonitoringSchedule.synchronize(desired: desired, existing: [], start: {
+        XCTAssertNotNil(MonitoringSchedule.synchronize(desired: desired, existing: [], start: {
             calls.append($0.name)
             if $0.name == "bearlock.b" { throw Failure.unavailable }
             registered.append($0)
-        }, stop: { _ in XCTFail("Unexpected stop") }))
+        }, stop: { _ in XCTFail("Unexpected stop") }).failure)
         XCTAssertEqual(calls, desired.map(\.name))
         calls = []
-        try MonitoringSchedule.synchronize(desired: desired, existing: registered, start: {
+        XCTAssertNil(MonitoringSchedule.synchronize(desired: desired, existing: registered, start: {
             calls.append($0.name); registered.append($0)
-        }, stop: { _ in XCTFail("Unexpected stop") })
+        }, stop: { _ in XCTFail("Unexpected stop") }).failure)
         XCTAssertEqual(calls, ["bearlock.b"])
-        try MonitoringSchedule.synchronize(desired: desired, existing: registered,
-            start: { _ in XCTFail("Unchanged monitor restarted") }, stop: { _ in XCTFail("Unexpected stop") })
+        XCTAssertNil(MonitoringSchedule.synchronize(desired: desired, existing: registered,
+            start: { _ in XCTFail("Unchanged monitor restarted") }, stop: { _ in XCTFail("Unexpected stop") }).failure)
     }
 
     func testChangedScheduleReplacesSameNameAndObsoleteOwnedMonitorsStop() throws {
@@ -86,16 +88,16 @@ final class MonitoringScheduleTests: XCTestCase {
         var changed = old; changed.end.minute = 45
         var unrelated = descriptor("external"); unrelated.name = "another-app"
         var starts: [MonitoringSchedule] = [], stops: [String] = []
-        try MonitoringSchedule.synchronize(desired: [changed], existing: [old, descriptor("removed"), unrelated],
-            start: { starts.append($0) }, stop: { stops.append($0) })
+        XCTAssertNil(MonitoringSchedule.synchronize(desired: [changed], existing: [old, descriptor("removed"), unrelated],
+            start: { starts.append($0) }, stop: { stops.append($0) }).failure)
         XCTAssertEqual(starts, [changed])
         XCTAssertEqual(stops, ["bearlock.removed"])
     }
 
     func testStopFailureDoesNotSuppressIndependentStarts() {
         var started = false
-        XCTAssertThrowsError(try MonitoringSchedule.synchronize(desired: [descriptor("new")], existing: [descriptor("old")],
-            start: { _ in started = true }, stop: { _ in throw Failure.unavailable }))
+        XCTAssertNotNil(MonitoringSchedule.synchronize(desired: [descriptor("new")], existing: [descriptor("old")],
+            start: { _ in started = true }, stop: { _ in throw Failure.unavailable }).failure)
         XCTAssertTrue(started)
     }
 

@@ -4,7 +4,7 @@ public enum LockEvaluationError: Error {
     case missingSelection(UUID)
 }
 
-/// One independently managed shield store. A stale callback can only change its own slot.
+/// One independently managed shield store evaluated from the latest saved state.
 public struct ShieldSlotDecision: Equatable, Sendable {
     public var storeName: String
     public var selection: LockTargetSelectionRef
